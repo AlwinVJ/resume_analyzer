@@ -9,7 +9,7 @@ from pathlib import Path
 
 from configs.settings import settings
 from src.analysis.pdf_text import extract_pdf_text
-from src.analysis.semantic import SemanticScorer, resume_windows
+from src.analysis.semantic import SemanticScorer
 from src.parsers.resume_parser import ResumeParser
 
 JDS = {
@@ -30,7 +30,7 @@ def main() -> None:
     print(f"{'resume':38}" + "".join(f"{k:>16}" for k in JDS))
     for pdf in sorted(Path("data/resumes").glob("*.pdf")):
         text, _ = extract_pdf_text(pdf.read_bytes(), pdf.name)
-        chunks = resume_windows(ResumeParser.parse(text), text)
+        chunks = scorer.resume_chunks(ResumeParser.parse(text), text)
         cells = []
         for jd in JDS.values():
             raw, scaled = scorer.similarity(chunks, jd)

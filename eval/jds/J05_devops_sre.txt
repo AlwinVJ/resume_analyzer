@@ -1,0 +1,17 @@
+DevOps / Site Reliability Engineer — CloudKart, Bengaluru
+
+CloudKart runs a marketplace with 5 million monthly users. Our platform team keeps it fast and available.
+
+Responsibilities
+- Operate Kubernetes clusters and the CI/CD platform used by 60 services.
+- Manage infrastructure as code with Terraform on AWS (or another major cloud).
+- Build monitoring and alerting with Prometheus and Grafana; define SLOs.
+- Take part in on-call and lead blameless postmortems.
+
+Requirements
+- 4+ years in DevOps, SRE or platform engineering.
+- Strong Linux, Kubernetes, Docker and Terraform.
+- Experience building CI/CD pipelines (GitHub Actions, Jenkins or similar).
+- Scripting in Python, Go or Bash.
+
+Nice to have: Helm, Argo CD, CKA certification.

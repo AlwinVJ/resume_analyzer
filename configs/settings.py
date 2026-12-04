@@ -52,6 +52,16 @@ class Settings(BaseSettings):
     # two values. Tune with: python -m scripts.check_semantic_calibration
     # Measured on the sample resumes (2026-11-21): unrelated JD 0.17-0.27, other-domain tech JD
     # 0.30-0.53, matching JD 0.61-0.74.
+    # --- Candidate Pool ---
+    RESUME_LIBRARY_DIR: Path = PROJECT_ROOT / "data" / "resumes"  # every PDF here is in the pool
+    SCREEN_SEMANTIC_WEIGHT: float = 0.6        # relevance = semantic coverage x 0.6 + skill coverage x 0.4
+    SCREEN_SKILL_WEIGHT: float = 0.4
+    SCREEN_MAX_TOP_N: int = 100
+    WARM_UP_ON_START: bool = True               # load the model and index the pool at startup
+
+    # Chunk sizes in tokens (the embedding model reads at most 256).
+    RESUME_CHUNK_TOKENS: int = 200
+    JD_CHUNK_TOKENS: int = 120
     SEMANTIC_SIM_FLOOR: float = 0.25
     SEMANTIC_SIM_CEILING: float = 0.75
 

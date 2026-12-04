@@ -1,0 +1,16 @@
+Data Analyst — Healthwise Clinics, Kochi
+
+Healthwise runs 40 clinics across Kerala. Our analytics team turns operational data into decisions.
+
+Responsibilities
+- Write SQL to answer business questions and build recurring reports.
+- Build dashboards in Power BI or Tableau for operations and finance.
+- Analyse experiments and trends with Excel and Python.
+- Present findings clearly to non-technical stakeholders.
+
+Requirements
+- 2+ years as a data or business analyst.
+- Strong SQL and Excel; Power BI or Tableau.
+- Good statistics fundamentals.
+
+Nice to have: Python (pandas), A/B testing, healthcare experience.

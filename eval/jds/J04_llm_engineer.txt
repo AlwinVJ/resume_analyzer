@@ -1,0 +1,15 @@
+ML Engineer — LLM Applications — Lexora AI, Chennai
+
+Lexora builds AI assistants for legal and compliance teams. We are hiring an ML engineer to take our retrieval-augmented generation (RAG) systems to the next level.
+
+What you will do
+- Build RAG pipelines: chunking, embeddings, vector search, reranking and grounded generation.
+- Fine-tune and evaluate open-source LLMs (LoRA) and measure faithfulness.
+- Serve models and services in production with FastAPI and Docker.
+
+What you need
+- 3+ years in machine learning or NLP, with production experience.
+- Python and PyTorch; Hugging Face Transformers.
+- Experience with LangChain or LlamaIndex and vector databases (FAISS, pgvector, Pinecone).
+
+Nice to have: AWS SageMaker, MLflow, LLM evaluation frameworks.

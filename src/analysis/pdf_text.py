@@ -1,4 +1,6 @@
 """Validate an uploaded resume and extract its text, with a clear error for every failure."""
+import unicodedata
+
 import fitz  # PyMuPDF
 
 from configs.settings import settings
@@ -47,6 +49,9 @@ def extract_pdf_text(data: bytes, file_name: str | None) -> tuple[str, int]:
     finally:
         document.close()
 
+    # NFKC turns typographic ligatures ("ﬁ", "ﬂ") and full-width characters into plain letters,
+    # so words like "ﬁnance" match "finance".
+    text = unicodedata.normalize("NFKC", text)
     # Drop bullet-only lines that some PDF exporters add, then check there is real text.
     lines = [line for line in text.splitlines() if line.strip(" •·▪●◦-–*\t")]
     text = "\n".join(lines).strip()

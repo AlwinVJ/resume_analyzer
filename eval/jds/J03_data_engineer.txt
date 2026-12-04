@@ -1,0 +1,16 @@
+Data Engineer — Harvest Analytics (Remote, India)
+
+We help agri-businesses forecast demand. Our data platform team builds the pipelines everything else depends on.
+
+You will
+- Build batch and streaming pipelines with Python, SQL and Apache Spark.
+- Orchestrate workflows in Airflow and maintain our cloud data warehouse (Snowflake or Redshift).
+- Model data for analytics and machine learning, with tests and documentation.
+- Monitor data quality and cost.
+
+You have
+- 3+ years in data engineering.
+- Strong Python and SQL; hands-on Spark and Airflow.
+- Experience with a cloud platform (AWS preferred).
+
+Bonus: dbt, Kafka, Delta Lake.

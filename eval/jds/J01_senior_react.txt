@@ -1,0 +1,18 @@
+Senior Frontend Engineer (React) — Pixelwise Commerce, Bengaluru (hybrid)
+
+About us: Pixelwise builds storefront software used by 8,000 online merchants. We are a friendly team that ships every day and values ownership.
+
+What you will do
+- Build and own customer-facing features in React and TypeScript, from design to production.
+- Shape our Next.js architecture and component library; review code and mentor engineers.
+- Keep the product fast and accessible (Core Web Vitals, WCAG 2.1 AA).
+- Write reliable tests with Jest, React Testing Library and Cypress.
+
+What we are looking for
+- 5+ years of frontend development, at least 3 with React and TypeScript.
+- Strong CSS skills and experience with state management (Redux or React Query).
+- Experience with Next.js and server-side rendering.
+
+Nice to have: GraphQL, Storybook, design-system experience.
+
+We offer health insurance, a learning budget and flexible hours.

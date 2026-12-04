@@ -1,5 +1,7 @@
+import json
+from dataclasses import asdict
+
 import faiss
-import pickle
 
 from src.utils.logger import logger
 
@@ -35,19 +37,13 @@ class VectorIndex:
         self.index = faiss.read_index(file_path)
 
     def save_metadata(self, chunks, file_path):
-        logger.info(
-            f"Saving metadata "
-            f"to {file_path}"
-        )
+        """Chunks are stored as JSON (not pickle, which can run code when loaded)."""
+        logger.info(f"Saving metadata to {file_path}")
+        with open(file_path, "w", encoding="utf-8") as f:
+            json.dump([asdict(c) for c in chunks], f, ensure_ascii=False)
 
-        with open(file_path, 'wb') as f:
-            pickle.dump(chunks, f)
-    
     def load_metadata(self, file_path):
-        logger.info(
-            f"Loading metadata "
-            f"from {file_path}"
-        )
-        with open(file_path, 'rb') as f:
-            return pickle.load(f)
-        
+        from src.rag.schemas import Chunk
+        logger.info(f"Loading metadata from {file_path}")
+        with open(file_path, encoding="utf-8") as f:
+            return [Chunk(**item) for item in json.load(f)]
