@@ -1,38 +1,39 @@
 import { apiClient } from './client';
-import { ResumeProfile } from '../../types';
-
-export interface UploadResumeResponse {
-  resume_id: string;
-  file_name: string;
-  parse_warnings?: string[];
-  profile?: ResumeProfile;
-}
+import { PoolResponse, ResumeDetail, UploadResumeResponse } from '../../types';
 
 export const resumeApi = {
   /**
-   * Upload a single resume PDF
+   * List all resumes in the candidate pool (including unreadable/duplicate entries).
+   * Endpoint: GET /resumes
+   */
+  async listPool(): Promise<PoolResponse> {
+    return apiClient.get<PoolResponse>('/resumes');
+  },
+
+  /**
+   * Fetch detailed resume information and extracted sections by ID.
+   * Endpoint: GET /resumes/{resume_id}
+   */
+  async getResume(id: string): Promise<ResumeDetail> {
+    return apiClient.get<ResumeDetail>(`/resumes/${encodeURIComponent(id)}`);
+  },
+
+  /**
+   * Upload a single resume PDF into the candidate pool.
    * Endpoint: POST /resumes
    */
-  async uploadResume(file: File): Promise<UploadResumeResponse> {
+  async uploadToPool(file: File, signal?: AbortSignal): Promise<UploadResumeResponse> {
     const formData = new FormData();
     formData.append('file', file);
 
-    return apiClient.post<UploadResumeResponse>('/resumes', formData);
+    return apiClient.post<UploadResumeResponse>('/resumes', formData, { signal });
   },
 
   /**
-   * Fetch a parsed resume profile by ID
-   * Endpoint: GET /resumes/{resume_id} (Proposed backend endpoint)
+   * Delete a resume from the candidate pool by ID.
+   * Endpoint: DELETE /resumes/{resume_id}
    */
-  async getResume(resumeId: string): Promise<ResumeProfile> {
-    return apiClient.get<ResumeProfile>(`/resumes/${resumeId}`);
-  },
-
-  /**
-   * List all indexed resumes
-   * Endpoint: GET /resumes (Proposed backend endpoint)
-   */
-  async listResumes(): Promise<ResumeProfile[]> {
-    return apiClient.get<ResumeProfile[]>('/resumes');
+  async deleteFromPool(id: string): Promise<void> {
+    await apiClient.delete(`/resumes/${encodeURIComponent(id)}`);
   },
 };

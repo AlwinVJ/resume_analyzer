@@ -181,15 +181,28 @@ export const HistoryView: React.FC = () => {
               </div>
 
               <div className="flex items-center justify-between sm:justify-end gap-4 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100">
-                <StatusBadge verdict={item.verdict} size="sm" />
-                <div className="flex flex-col items-end">
-                  <span className="text-lg font-bold font-mono text-slate-900">
-                    {item.score}%
-                  </span>
-                  <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                    Score
-                  </span>
-                </div>
+                {item.score_type === 'relevance' ? (
+                  <div className="flex flex-col items-end">
+                    <span className="text-sm sm:text-base font-bold font-mono text-slate-900">
+                      Top relevance {item.score}
+                    </span>
+                    <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                      Candidate Pool
+                    </span>
+                  </div>
+                ) : (
+                  <>
+                    {item.verdict && <StatusBadge verdict={item.verdict} size="sm" />}
+                    <div className="flex flex-col items-end">
+                      <span className="text-lg font-bold font-mono text-slate-900">
+                        {item.score}%
+                      </span>
+                      <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                        Score
+                      </span>
+                    </div>
+                  </>
+                )}
 
                 <div className="flex items-center gap-1.5 ml-2">
                   <button

@@ -31,12 +31,14 @@ export const DashboardView: React.FC = () => {
       try {
         const history = await historyApi.getHistory();
         if (history && history.length > 0) {
-          const totalScore = history.reduce((acc, h) => acc + h.score, 0);
-          const topScore = Math.max(...history.map((h) => h.score));
+          const matchItems = history.filter((h) => h.score_type !== 'relevance');
+          const totalScore = matchItems.reduce((acc, h) => acc + h.score, 0);
+          const topScore =
+            matchItems.length > 0 ? Math.max(...matchItems.map((h) => h.score)) : 0;
           setStats({
             totalAnalyzed: history.length,
             totalScreeningSessions: history.filter((h) => h.type === 'bulk').length,
-            averageScore: Math.round(totalScore / history.length),
+            averageScore: matchItems.length > 0 ? Math.round(totalScore / matchItems.length) : 0,
             topScore: topScore,
             recentAnalyses: history.slice(0, 5),
           });
@@ -243,10 +245,18 @@ export const DashboardView: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-4 text-xs">
-                  <StatusBadge verdict={item.verdict} size="sm" />
-                  <span className="font-bold font-mono text-slate-800 text-sm">
-                    {item.score}%
-                  </span>
+                  {item.score_type === 'relevance' ? (
+                    <span className="font-bold font-mono text-slate-800 text-sm">
+                      Top relevance {item.score}
+                    </span>
+                  ) : (
+                    <>
+                      {item.verdict && <StatusBadge verdict={item.verdict} size="sm" />}
+                      <span className="font-bold font-mono text-slate-800 text-sm">
+                        {item.score}%
+                      </span>
+                    </>
+                  )}
                   <span className="text-slate-400 hidden sm:inline">
                     {item.date}
                   </span>

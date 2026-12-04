@@ -1,30 +1,49 @@
 import { apiClient } from './client';
-import { CandidateScreeningResult, MatchVerdict, CompatibilityLevel, EducationCompatibility } from '../../types';
-import { verdictForScore } from '../../utils/verdict';
+import {
+  CandidateScreeningResult,
+  ScreeningResult,
+  PoolEvidence,
+  CompatibilityLevel,
+  EducationCompatibility,
+} from '../../types';
 
 export interface RawCandidateResponse {
+  rank?: number;
+  resume_id?: string;
   candidate: string;
+  file_name?: string;
+  candidate_name?: string;
   score: number;
-  verdict?: MatchVerdict;
+  relevance?: number;
+  score_type?: 'match' | 'relevance';
+  semantic_similarity?: number;
+  skill_coverage?: number;
   matched_skills?: string[];
   missing_skills?: string[];
+  missing_required_skills?: string[];
+  evidence?: PoolEvidence[];
   experience_years?: number | null;
   experience_compatibility?: CompatibilityLevel | null;
   education_compatibility?: EducationCompatibility | null;
 }
 
 export interface RawScreeningResponse {
-  candidates: RawCandidateResponse[];
-  job_title?: string;
+  job_title?: string | null;
   total_candidates?: number;
+  returned?: number;
+  skill_source?: 'ai' | 'keywords' | null;
+  jd_skills?: string[];
+  warnings?: string[];
+  candidates: RawCandidateResponse[];
 }
 
 export const screeningApi = {
   /**
-   * Run bulk candidate screening against pre-indexed resumes or current corpus
-   * Endpoint: POST /screen (Implemented in backend api/main.py)
+   * Run candidate pool screening against indexed resumes.
+   * Endpoint: POST /screen
+   * Preserves exact backend order and 0-100 relevance score without conversion or verdict derivation.
    */
-  async screen(jobDescription: string, topN: number = 10): Promise<CandidateScreeningResult[]> {
+  async screen(jobDescription: string, topN: number = 10): Promise<ScreeningResult> {
     const payload = {
       job_description: jobDescription,
       top_n: topN,
@@ -32,32 +51,41 @@ export const screeningApi = {
 
     const data = await apiClient.post<RawScreeningResponse>('/screen', payload);
 
-    // Normalize response whether backend returns raw { candidate, score } or enhanced shape
-    return (data.candidates || []).map((c, index) => {
-      // Score normalization (current backend returns float ~0.2-1.12, target is 0-100)
-      const rawScore = c.score;
-      const normalizedScore = rawScore > 1 ? Math.min(100, Math.round(rawScore)) : Math.round(rawScore * 100);
-
-      const verdict: MatchVerdict = c.verdict || verdictForScore(normalizedScore);
-
-      const cleanFileName = c.candidate.replace(/^.*[\\/]/, '');
-      const candidateName = c.candidate
-        .replace(/^.*[\\/]/, '')
+    const candidates: CandidateScreeningResult[] = (data.candidates || []).map((c, index) => {
+      const relevance = c.relevance ?? c.score;
+      const cleanFileName = c.file_name || c.candidate.replace(/^.*[\\/]/, '');
+      const fallbackName = cleanFileName
         .replace(/_Resume.*|\.pdf.*$/i, '')
         .replace(/[-_]/g, ' ');
 
       return {
-        resume_id: `res-${index + 1}-${cleanFileName}`,
+        rank: c.rank ?? index + 1,
+        resume_id: c.resume_id || `res-${index + 1}-${cleanFileName}`,
         file_name: cleanFileName,
-        candidate_name: candidateName || cleanFileName,
-        score: normalizedScore,
-        verdict: verdict,
+        candidate_name: c.candidate_name || fallbackName || cleanFileName,
+        score: relevance,
+        relevance,
+        score_type: c.score_type || 'relevance',
+        semantic_similarity: c.semantic_similarity,
+        skill_coverage: c.skill_coverage,
         matched_skills: c.matched_skills || [],
         missing_skills: c.missing_skills || [],
+        missing_required_skills: c.missing_required_skills || [],
+        evidence: c.evidence || [],
         experience_years: c.experience_years ?? null,
         experience_compatibility: c.experience_compatibility ?? null,
         education_compatibility: c.education_compatibility ?? null,
       };
     });
+
+    return {
+      job_title: data.job_title ?? null,
+      total_candidates: data.total_candidates ?? candidates.length,
+      returned: data.returned ?? candidates.length,
+      skill_source: data.skill_source ?? null,
+      jd_skills: data.jd_skills || [],
+      warnings: data.warnings || [],
+      candidates,
+    };
   },
 };

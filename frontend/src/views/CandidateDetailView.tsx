@@ -13,6 +13,9 @@ export const CandidateDetailView: React.FC = () => {
     setSelectedMatchResult,
     setSelectedCandidate,
     candidateDetailReturnTab,
+    activeScreeningSession,
+    selectedHistorySession,
+    attachMatchResultToCandidate,
   } = useApp();
 
   const handleBack = () => {
@@ -42,10 +45,19 @@ export const CandidateDetailView: React.FC = () => {
   }
 
   if (selectedCandidate) {
+    const jobDescription =
+      candidateDetailReturnTab === 'history-session'
+        ? selectedHistorySession?.job_description
+        : activeScreeningSession?.jobDescription;
+
     return (
       <ScreeningSummaryView
         candidate={selectedCandidate}
+        jobDescription={jobDescription}
         onBack={handleBack}
+        onAnalysisComplete={(result) =>
+          attachMatchResultToCandidate(selectedCandidate.resume_id, result, true)
+        }
       />
     );
   }

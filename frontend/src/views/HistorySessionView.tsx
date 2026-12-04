@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { CandidateScreeningResult } from '../types';
+import { analysisApi } from '../services/api/analysisApi';
+import { CandidateScreeningResult, ApiError } from '../types';
 import { Card } from '../components/common/Card';
 import { Button } from '../components/common/Button';
 import { StatusBadge } from '../components/common/StatusBadge';
@@ -16,6 +17,7 @@ import {
   ChevronRight,
   Info,
   FileSearch,
+  AlertTriangle,
 } from 'lucide-react';
 
 export const HistorySessionView: React.FC = () => {
@@ -24,12 +26,16 @@ export const HistorySessionView: React.FC = () => {
     setCurrentTab,
     navigateToCandidateDetail,
     openMatchResult,
+    attachMatchResultToCandidate,
   } = useApp();
 
   const [compareModalOpen, setCompareModalOpen] = useState(false);
   const [candidatesToCompare, setCandidatesToCompare] = useState<CandidateScreeningResult[]>([]);
+  const [analyzingResumeId, setAnalyzingResumeId] = useState<string | null>(null);
+  const [analysisErrors, setAnalysisErrors] = useState<Record<string, string>>({});
 
   const isBulk = selectedHistorySession?.type === 'bulk';
+  const isRelevanceSession = selectedHistorySession?.score_type === 'relevance';
   const hasCandidates = isBulk && Array.isArray(selectedHistorySession?.candidates);
   const candidateCount = hasCandidates ? selectedHistorySession!.candidates!.length : 0;
 
@@ -59,6 +65,38 @@ export const HistorySessionView: React.FC = () => {
     );
   }
 
+  const handleRunFullAnalysis = async (candidate: CandidateScreeningResult) => {
+    if (analyzingResumeId) return;
+    const jd = selectedHistorySession.job_description;
+    if (!jd?.trim()) return;
+
+    setAnalyzingResumeId(candidate.resume_id);
+    setAnalysisErrors((prev) => {
+      const next = { ...prev };
+      delete next[candidate.resume_id];
+      return next;
+    });
+
+    try {
+      const result = await analysisApi.analyze({
+        resume_id: candidate.resume_id,
+        job_description: jd,
+      });
+      attachMatchResultToCandidate(candidate.resume_id, result, false);
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      setAnalysisErrors((prev) => ({
+        ...prev,
+        [candidate.resume_id]:
+          apiErr.message || 'Full analysis could not be completed for this candidate.',
+      }));
+    } finally {
+      setAnalyzingResumeId(null);
+    }
+  };
+
+  const singleVerdict = selectedHistorySession.result?.verdict || selectedHistorySession.verdict;
+
   return (
     <div className="space-y-6">
       {/* Top Back Navigation & Action Bar */}
@@ -82,6 +120,19 @@ export const HistorySessionView: React.FC = () => {
               <span className="text-[11px] font-mono px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 font-semibold uppercase tracking-wider">
                 {isBulk ? 'Bulk Screening' : 'Single Analysis'}
               </span>
+              {isRelevanceSession && selectedHistorySession.skill_source && (
+                <span
+                  className={`text-[11px] font-medium px-2.5 py-0.5 rounded-full border ${
+                    selectedHistorySession.skill_source === 'ai'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {selectedHistorySession.skill_source === 'ai'
+                    ? 'Skills: AI-extracted'
+                    : 'Skills: keywords (AI unavailable)'}
+                </span>
+              )}
               <span className="flex items-center gap-1 text-xs text-slate-500">
                 <Calendar className="w-3.5 h-3.5 text-slate-400" />
                 {selectedHistorySession.date}
@@ -98,7 +149,11 @@ export const HistorySessionView: React.FC = () => {
                   <>
                     <Users className="w-4 h-4 text-purple-600" />
                     <span>
-                      {hasCandidates
+                      {isRelevanceSession && selectedHistorySession.total_candidates !== undefined
+                        ? `Ranked ${selectedHistorySession.total_candidates} candidates · showing top ${
+                            selectedHistorySession.returned ?? candidateCount
+                          }`
+                        : hasCandidates
                         ? `${candidateCount} ${candidateCount === 1 ? 'candidate' : 'candidates'} screened`
                         : selectedHistorySession.candidate_name}
                     </span>
@@ -119,17 +174,58 @@ export const HistorySessionView: React.FC = () => {
 
           {/* Score & Verdict Banner */}
           <div className="flex items-center gap-4 bg-slate-50/80 p-4 rounded-xl border border-slate-100 shrink-0 self-start lg:self-center">
-            <StatusBadge verdict={selectedHistorySession.verdict} size="md" />
-            <div className="flex flex-col items-end">
-              <span className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
-                {selectedHistorySession.score}%
-              </span>
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                {isBulk ? 'Average score' : 'Match score'}
-              </span>
-            </div>
+            {isRelevanceSession ? (
+              <div className="flex flex-col items-end">
+                <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900">
+                  Top relevance {selectedHistorySession.score}
+                </span>
+                <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                  Candidate Pool Pre-Screen
+                </span>
+              </div>
+            ) : (
+              <>
+                {selectedHistorySession.verdict && (
+                  <StatusBadge verdict={selectedHistorySession.verdict} size="md" />
+                )}
+                <div className="flex flex-col items-end">
+                  <span className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
+                    {selectedHistorySession.score}%
+                  </span>
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isBulk ? 'Average score' : 'Match score'}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
+
+        {/* JD Skills (if saved on pool session) */}
+        {selectedHistorySession.jd_skills && selectedHistorySession.jd_skills.length > 0 && (
+          <div className="mt-4 flex flex-wrap items-center gap-1.5">
+            {selectedHistorySession.jd_skills.map((skill, idx) => (
+              <span
+                key={idx}
+                className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200"
+              >
+                {skill}
+              </span>
+            ))}
+          </div>
+        )}
+
+        {/* Warnings (if saved on pool session) */}
+        {selectedHistorySession.warnings && selectedHistorySession.warnings.length > 0 && (
+          <div className="mt-4 p-3 rounded-lg border border-amber-200 bg-amber-50/70 text-xs text-amber-900 space-y-1">
+            {selectedHistorySession.warnings.map((w, idx) => (
+              <div key={idx} className="flex items-start gap-2">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                <span>{w}</span>
+              </div>
+            ))}
+          </div>
+        )}
 
         {/* Job Description Snippet (if available) */}
         {selectedHistorySession.job_description_snippet && (
@@ -157,27 +253,41 @@ export const HistorySessionView: React.FC = () => {
                     Ranked Candidates ({candidateCount})
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Select any candidate to view their complete match evaluation and qualification breakdown.
+                    {isRelevanceSession
+                      ? 'Select any candidate to view pre-screen signals or run a full analysis.'
+                      : 'Select any candidate to view their complete match evaluation and qualification breakdown.'}
                   </p>
                 </div>
               </div>
 
               <CandidateTable
                 candidates={displayCandidates}
-                onSelectCandidate={(c) => navigateToCandidateDetail(c, undefined, 'history-session')}
+                mode={isRelevanceSession ? 'relevance' : 'match'}
+                screeningKey={selectedHistorySession.id}
+                onSelectCandidate={(c) =>
+                  navigateToCandidateDetail(c, c.match_result, 'history-session')
+                }
                 onCompareCandidates={(candidates) => {
                   setCandidatesToCompare(candidates);
                   setCompareModalOpen(true);
                 }}
+                onRunFullAnalysis={
+                  isRelevanceSession && selectedHistorySession.job_description
+                    ? handleRunFullAnalysis
+                    : undefined
+                }
+                analyzingResumeId={analyzingResumeId}
+                analysisErrors={analysisErrors}
               />
 
               <CandidateCompareModal
                 candidates={candidatesToCompare}
+                mode={isRelevanceSession ? 'relevance' : 'match'}
                 isOpen={compareModalOpen}
                 onClose={() => setCompareModalOpen(false)}
                 onSelectCandidate={(cand) => {
                   setCompareModalOpen(false);
-                  navigateToCandidateDetail(cand, undefined, 'history-session');
+                  navigateToCandidateDetail(cand, cand.match_result, 'history-session');
                 }}
               />
             </div>
@@ -216,9 +326,10 @@ export const HistorySessionView: React.FC = () => {
                     <span className="font-mono bg-slate-100 px-2 py-0.5 rounded text-slate-600">
                       {selectedHistorySession.file_name || selectedHistorySession.result.file_name}
                     </span>
-                    {selectedHistorySession.result.experience_years !== null && (
-                      <span>{selectedHistorySession.result.experience_years} years experience</span>
-                    )}
+                    {selectedHistorySession.result.experience_years !== null &&
+                      selectedHistorySession.result.experience_years !== undefined && (
+                        <span>{selectedHistorySession.result.experience_years} years experience</span>
+                      )}
                     {selectedHistorySession.result.education_level && (
                       <span>{selectedHistorySession.result.education_level}</span>
                     )}
@@ -233,10 +344,7 @@ export const HistorySessionView: React.FC = () => {
                   </div>
                   <div className="text-[10px] text-slate-400 uppercase font-semibold">Match score</div>
                 </div>
-                <StatusBadge
-                  verdict={selectedHistorySession.result.verdict || selectedHistorySession.verdict}
-                  size="md"
-                />
+                {singleVerdict && <StatusBadge verdict={singleVerdict} size="md" />}
               </div>
             </div>
 

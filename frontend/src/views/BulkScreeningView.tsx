@@ -1,9 +1,15 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useApp } from '../context/AppContext';
 import { screeningApi } from '../services/api/screeningApi';
+import { resumeApi } from '../services/api/resumeApi';
 import { analysisApi } from '../services/api/analysisApi';
 import { historyApi } from '../services/api/historyApi';
-import { CandidateScreeningResult, ApiError, MatchResult } from '../types';
+import {
+  CandidateScreeningResult,
+  ApiError,
+  MatchResult,
+  PoolResponse,
+} from '../types';
 import { CandidateTable } from '../components/screening/CandidateTable';
 import { CandidateCard } from '../components/screening/CandidateCard';
 import { CandidateCompareModal } from '../components/screening/CandidateCompareModal';
@@ -25,7 +31,13 @@ import {
   LayoutGrid,
   Loader2,
   AlertCircle,
+  AlertTriangle,
   RotateCcw,
+  Plus,
+  ChevronDown,
+  ChevronUp,
+  CheckCircle2,
+  Info,
 } from 'lucide-react';
 
 export const BULK_ANALYZE_CONCURRENCY = 1;
@@ -37,25 +49,75 @@ interface FileBatchItem {
   result?: MatchResult;
 }
 
+interface PoolUploadStatus {
+  fileName: string;
+  status: 'uploading' | 'added' | 'already_in_pool' | 'error';
+  message: string;
+}
+
 export const BulkScreeningView: React.FC = () => {
-  const { navigateToCandidateDetail } = useApp();
+  const {
+    navigateToCandidateDetail,
+    activeScreeningSession,
+    setActiveScreeningSession,
+    attachMatchResultToCandidate,
+  } = useApp();
 
   const [files, setFiles] = useState<File[]>([]);
-  const [usePreIndexedCorpus, setUsePreIndexedCorpus] = useState<boolean>(true);
-  const [jobDescription, setJobDescription] = useState<string>('');
-  const [candidates, setCandidates] = useState<CandidateScreeningResult[]>([]);
+  const [usePreIndexedCorpus, setUsePreIndexedCorpus] = useState<boolean>(
+    activeScreeningSession?.mode === 'upload' ? false : true
+  );
+  const [jobDescription, setJobDescription] = useState<string>(
+    activeScreeningSession?.jobDescription || ''
+  );
+  const [topN, setTopN] = useState<number>(10);
   const [isLoading, setIsLoading] = useState<boolean>(false);
   const [error, setError] = useState<ApiError | null>(null);
   const [viewMode, setViewMode] = useState<'table' | 'cards'>('table');
   const [compareModalOpen, setCompareModalOpen] = useState(false);
   const [candidatesToCompare, setCandidatesToCompare] = useState<CandidateScreeningResult[]>([]);
+  const [screeningRunKey, setScreeningRunKey] = useState<number>(0);
 
-  // Batch progress state
+  // Pool state
+  const [poolInfo, setPoolInfo] = useState<PoolResponse | null>(null);
+  const [poolLoading, setPoolLoading] = useState<boolean>(false);
+  const [poolError, setPoolError] = useState<string | null>(null);
+  const [showUnreadablePoolFiles, setShowUnreadablePoolFiles] = useState<boolean>(false);
+  const [isPoolUploading, setIsPoolUploading] = useState<boolean>(false);
+  const [poolUploadStatuses, setPoolUploadStatuses] = useState<PoolUploadStatus[]>([]);
+
+  // Per-row full analysis state (pool mode)
+  const [analyzingResumeId, setAnalyzingResumeId] = useState<string | null>(null);
+  const [analysisErrors, setAnalysisErrors] = useState<Record<string, string>>({});
+
+  // Upload Files batch progress state
   const [batchItems, setBatchItems] = useState<FileBatchItem[]>([]);
-  const [failedList, setFailedList] = useState<{ fileName: string; reason: string }[]>([]);
+  const [failedList, setFailedList] = useState<{ fileName: string; reason: string }[]>(
+    activeScreeningSession?.failedList || []
+  );
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const poolFileInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
+  const poolAbortControllerRef = useRef<AbortController | null>(null);
+
+  const fetchPool = useCallback(async () => {
+    setPoolLoading(true);
+    setPoolError(null);
+    try {
+      const data = await resumeApi.listPool();
+      setPoolInfo(data);
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      setPoolError(apiErr.message || 'Unable to load candidate pool.');
+    } finally {
+      setPoolLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPool();
+  }, [fetchPool]);
 
   // Clean up any in-flight requests on unmount
   useEffect(() => {
@@ -63,8 +125,16 @@ export const BulkScreeningView: React.FC = () => {
       if (abortControllerRef.current) {
         abortControllerRef.current.abort();
       }
+      if (poolAbortControllerRef.current) {
+        poolAbortControllerRef.current.abort();
+      }
     };
   }, []);
+
+  const candidates = activeScreeningSession?.candidates || [];
+  const screeningMeta = activeScreeningSession?.screeningMeta || null;
+  const resultsMode: 'match' | 'relevance' =
+    activeScreeningSession?.mode === 'pool' ? 'relevance' : 'match';
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files) {
@@ -78,46 +148,153 @@ export const BulkScreeningView: React.FC = () => {
     setFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const handlePoolFilesSelected = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || e.target.files.length === 0) return;
+
+    const selectedFiles = Array.from(e.target.files);
+    e.target.value = '';
+
+    const controller = new AbortController();
+    poolAbortControllerRef.current = controller;
+
+    setIsPoolUploading(true);
+    const initialStatuses: PoolUploadStatus[] = selectedFiles.map((file) => {
+      const isPdf = file.name.toLowerCase().endsWith('.pdf') || file.type === 'application/pdf';
+      const sizeOk = file.size <= 10 * 1024 * 1024;
+      if (!isPdf) {
+        return {
+          fileName: file.name,
+          status: 'error',
+          message: 'This file format is not supported. Please upload a valid PDF document.',
+        };
+      }
+      if (!sizeOk) {
+        return {
+          fileName: file.name,
+          status: 'error',
+          message: 'The uploaded file exceeds the 10MB limit.',
+        };
+      }
+      return {
+        fileName: file.name,
+        status: 'uploading',
+        message: 'Uploading...',
+      };
+    });
+    setPoolUploadStatuses(initialStatuses);
+
+    try {
+      for (let i = 0; i < selectedFiles.length; i++) {
+        if (controller.signal.aborted) break;
+        if (initialStatuses[i].status === 'error') continue;
+
+        const file = selectedFiles[i];
+        try {
+          const res = await resumeApi.uploadToPool(file, controller.signal);
+          if (controller.signal.aborted) break;
+
+          setPoolUploadStatuses((prev) =>
+            prev.map((item, idx) =>
+              idx === i
+                ? {
+                    fileName: file.name,
+                    status: res.already_in_pool ? 'already_in_pool' : 'added',
+                    message: res.already_in_pool ? 'Already in pool' : 'Added',
+                  }
+                : item
+            )
+          );
+          await fetchPool();
+        } catch (err: unknown) {
+          if (controller.signal.aborted) break;
+          const apiErr = err as ApiError;
+          setPoolUploadStatuses((prev) =>
+            prev.map((item, idx) =>
+              idx === i
+                ? {
+                    fileName: file.name,
+                    status: 'error',
+                    message: apiErr.message || 'Could not upload file to pool.',
+                  }
+                : item
+            )
+          );
+        }
+      }
+    } finally {
+      if (!controller.signal.aborted) {
+        setIsPoolUploading(false);
+      }
+    }
+  };
+
   const handleStartScreening = async () => {
     if (!jobDescription.trim()) {
       setError({ message: 'Please provide a valid job description before continuing.' });
       return;
     }
     if (jobDescription.trim().length < 50) {
-      setError({ message: 'The job description is too short. Please provide a more complete job description.' });
+      setError({
+        message: 'The job description is too short. Please provide a more complete job description.',
+      });
       return;
     }
 
     if (!usePreIndexedCorpus && files.length === 0) {
-      setError({ message: 'Please upload at least one PDF resume to screen or select the indexed candidate pool.' });
+      setError({
+        message: 'Please upload at least one PDF resume to screen or select the indexed candidate pool.',
+      });
       return;
     }
 
     setError(null);
     setFailedList([]);
+    setAnalysisErrors({});
     setIsLoading(true);
 
     if (usePreIndexedCorpus) {
-      // Single request to candidate pool
+      // Candidate Pool: POST /screen
       try {
-        const results = await screeningApi.screen(jobDescription, 10);
-        setCandidates(results);
+        const result = await screeningApi.screen(jobDescription, topN);
+        const historyId = result.candidates.length > 0 ? `screening-${Date.now()}` : null;
 
-        if (results.length > 0) {
-          const avgScore = Math.round(results.reduce((acc, c) => acc + c.score, 0) / results.length);
+        setScreeningRunKey((k) => k + 1);
+        setActiveScreeningSession({
+          mode: 'pool',
+          candidates: result.candidates,
+          screeningMeta: {
+            job_title: result.job_title,
+            total_candidates: result.total_candidates,
+            returned: result.returned,
+            skill_source: result.skill_source,
+            jd_skills: result.jd_skills,
+            warnings: result.warnings,
+          },
+          historyId,
+          jobDescription,
+        });
+
+        if (result.candidates.length > 0 && historyId) {
+          const topRelevance = result.candidates[0].relevance ?? result.candidates[0].score;
           try {
             await historyApi.saveHistoryItem({
-              id: `screening-${Date.now()}`,
-              candidate_name: `${results.length} Candidates Screened`,
-              file_name: `Screening Batch (${results.length} candidates)`,
-              job_title: 'Bulk Role Evaluation',
-              score: avgScore,
-              verdict: verdictForScore(avgScore),
+              id: historyId,
+              candidate_name: `${result.candidates.length} Candidates Ranked`,
+              file_name: `Candidate Pool (Top ${result.returned} of ${result.total_candidates})`,
+              job_title: result.job_title || 'Candidate Pool Screening',
+              score: topRelevance,
+              score_type: 'relevance',
               date: new Date().toISOString().replace('T', ' ').substring(0, 16),
               type: 'bulk',
-              candidates: results,
+              candidates: result.candidates,
               job_description_snippet: jobDescription.trim().slice(0, 160),
-              schema_version: 2,
+              job_description: jobDescription,
+              total_candidates: result.total_candidates,
+              returned: result.returned,
+              skill_source: result.skill_source,
+              jd_skills: result.jd_skills,
+              warnings: result.warnings,
+              schema_version: 3,
             });
           } catch (saveErr) {
             console.warn('Failed to save screening history record:', saveErr);
@@ -169,10 +346,12 @@ export const BulkScreeningView: React.FC = () => {
     const successfulCandidates: CandidateScreeningResult[] = [];
     const localFailedList: { fileName: string; reason: string }[] = [];
 
-    // Collect pre-flight failures immediately
     initialBatch.forEach((item) => {
       if (item.status === 'failed') {
-        localFailedList.push({ fileName: item.file.name, reason: item.error || 'Invalid file format' });
+        localFailedList.push({
+          fileName: item.file.name,
+          reason: item.error || 'Invalid file format',
+        });
       }
     });
 
@@ -183,7 +362,6 @@ export const BulkScreeningView: React.FC = () => {
         const currentItem = initialBatch[i];
         if (currentItem.status === 'failed') continue;
 
-        // Set status to analyzing
         setBatchItems((prev) =>
           prev.map((item, idx) => (idx === i ? { ...item, status: 'analyzing' } : item))
         );
@@ -197,7 +375,6 @@ export const BulkScreeningView: React.FC = () => {
 
           if (controller.signal.aborted) break;
 
-          // Mark done
           setBatchItems((prev) =>
             prev.map((item, idx) => (idx === i ? { ...item, status: 'done', result } : item))
           );
@@ -212,6 +389,7 @@ export const BulkScreeningView: React.FC = () => {
             file_name: currentItem.file.name,
             candidate_name: candidateName,
             score: result.final_score,
+            score_type: 'match',
             verdict: result.verdict,
             matched_skills: result.skill_gap?.matched_skills || [],
             missing_skills: result.skill_gap?.missing_skills?.map((s) => s.skill) || [],
@@ -240,27 +418,36 @@ export const BulkScreeningView: React.FC = () => {
       }
 
       setFailedList(localFailedList);
-
-      // Rank successful candidates descending by score
       successfulCandidates.sort((a, b) => b.score - a.score);
-      setCandidates(successfulCandidates);
+
+      const historyId = successfulCandidates.length > 0 ? `screening-${Date.now()}` : null;
+      setScreeningRunKey((k) => k + 1);
+      setActiveScreeningSession({
+        mode: 'upload',
+        candidates: successfulCandidates,
+        screeningMeta: null,
+        failedList: localFailedList,
+        historyId,
+        jobDescription,
+      });
 
       if (successfulCandidates.length === 0 && localFailedList.length > 0) {
         setError({
           message: `All ${localFailedList.length} uploaded resumes could not be analyzed. Please check the files and try again.`,
         });
-      } else if (successfulCandidates.length > 0) {
+      } else if (successfulCandidates.length > 0 && historyId) {
         const avgScore = Math.round(
           successfulCandidates.reduce((acc, c) => acc + c.score, 0) / successfulCandidates.length
         );
 
         try {
           await historyApi.saveHistoryItem({
-            id: `screening-${Date.now()}`,
+            id: historyId,
             candidate_name: `${successfulCandidates.length} Candidates Screened`,
             file_name: `Screening Batch (${successfulCandidates.length} candidates)`,
             job_title: 'Bulk Role Evaluation',
             score: avgScore,
+            score_type: 'match',
             verdict: verdictForScore(avgScore),
             date: new Date().toISOString().replace('T', ' ').substring(0, 16),
             type: 'bulk',
@@ -277,8 +464,39 @@ export const BulkScreeningView: React.FC = () => {
     }
   };
 
+  const handleRunFullAnalysis = async (candidate: CandidateScreeningResult) => {
+    if (analyzingResumeId) return;
+
+    const targetJd = activeScreeningSession?.jobDescription || jobDescription;
+    if (!targetJd.trim()) return;
+
+    setAnalyzingResumeId(candidate.resume_id);
+    setAnalysisErrors((prev) => {
+      const next = { ...prev };
+      delete next[candidate.resume_id];
+      return next;
+    });
+
+    try {
+      const result = await analysisApi.analyze({
+        resume_id: candidate.resume_id,
+        job_description: targetJd,
+      });
+      attachMatchResultToCandidate(candidate.resume_id, result, false);
+    } catch (err: unknown) {
+      const apiErr = err as ApiError;
+      setAnalysisErrors((prev) => ({
+        ...prev,
+        [candidate.resume_id]:
+          apiErr.message || 'Full analysis could not be completed for this candidate.',
+      }));
+    } finally {
+      setAnalyzingResumeId(null);
+    }
+  };
+
   const handleOpenCandidate = (candidate: CandidateScreeningResult) => {
-    navigateToCandidateDetail(candidate);
+    navigateToCandidateDetail(candidate, candidate.match_result, 'screening');
   };
 
   const handleOpenCompare = (selected: CandidateScreeningResult[]) => {
@@ -286,12 +504,14 @@ export const BulkScreeningView: React.FC = () => {
     setCompareModalOpen(true);
   };
 
-  // Compute live counts for circular progress
+  // Compute live counts for circular progress (upload mode)
   const doneCount = batchItems.filter((i) => i.status === 'done').length;
   const failedCount = batchItems.filter((i) => i.status === 'failed').length;
   const processedCount = doneCount + failedCount;
   const waitingCount = batchItems.filter((i) => i.status === 'waiting').length;
   const inFlightItem = batchItems.find((i) => i.status === 'analyzing');
+
+  const unreadablePoolResumes = (poolInfo?.resumes || []).filter((r) => r.status !== 'ok');
 
   return (
     <div className="space-y-6">
@@ -302,40 +522,47 @@ export const BulkScreeningView: React.FC = () => {
             Bulk Candidate Screening
           </h2>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            Rank multiple candidates against a target job description using semantic search and skill verification.
+            Rank candidates in the pool by relevance or run multi-file analysis against a target job description.
           </p>
         </div>
 
-        {candidates.length > 0 && (
+        {(candidates.length > 0 || screeningMeta !== null) && (
           <div className="flex items-center gap-2">
-            <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs shadow-2xs">
-              <button
-                onClick={() => setViewMode('table')}
-                className={`p-1.5 rounded-md ${
-                  viewMode === 'table' ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-400'
-                }`}
-                title="Table View"
-              >
-                <List className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => setViewMode('cards')}
-                className={`p-1.5 rounded-md ${
-                  viewMode === 'cards' ? 'bg-slate-100 text-slate-900 font-semibold' : 'text-slate-400'
-                }`}
-                title="Cards View"
-              >
-                <LayoutGrid className="w-4 h-4" />
-              </button>
-            </div>
+            {candidates.length > 0 && (
+              <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 text-xs shadow-2xs">
+                <button
+                  onClick={() => setViewMode('table')}
+                  className={`p-1.5 rounded-md ${
+                    viewMode === 'table'
+                      ? 'bg-slate-100 text-slate-900 font-semibold'
+                      : 'text-slate-400'
+                  }`}
+                  title="Table View"
+                >
+                  <List className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => setViewMode('cards')}
+                  className={`p-1.5 rounded-md ${
+                    viewMode === 'cards'
+                      ? 'bg-slate-100 text-slate-900 font-semibold'
+                      : 'text-slate-400'
+                  }`}
+                  title="Cards View"
+                >
+                  <LayoutGrid className="w-4 h-4" />
+                </button>
+              </div>
+            )}
 
             <Button
               variant="outline"
               size="sm"
               onClick={() => {
-                setCandidates([]);
+                setActiveScreeningSession(null);
                 setFailedList([]);
                 setBatchItems([]);
+                setAnalysisErrors({});
               }}
               leftIcon={<RotateCcw className="w-3.5 h-3.5" />}
             >
@@ -356,19 +583,19 @@ export const BulkScreeningView: React.FC = () => {
       )}
 
       {/* Loading State Indicators */}
-      {isLoading && (
-        usePreIndexedCorpus ? (
+      {isLoading &&
+        (usePreIndexedCorpus ? (
           /* Candidate Pool Indeterminate Loader */
           <Card className="p-8 border-emerald-200 bg-emerald-50/20 text-center">
             <div className="flex flex-col items-center justify-center">
               <Loader2 className="w-8 h-8 text-emerald-600 animate-spin mb-3" />
               <h3 className="text-sm font-semibold text-slate-900">
-                Screening & Ranking Candidates...
+                Screening & Ranking Candidate Pool...
               </h3>
               <p className="text-xs text-slate-500 mt-1 max-w-sm leading-relaxed">
-                Evaluating candidate resumes against job description criteria. Please wait while results are processed.
+                Ranking all resumes in the pool against your job description. Please wait while results are processed.
               </p>
-              <ElapsedTime prefix="Screening candidate repository" />
+              <ElapsedTime prefix="Screening candidate pool" />
             </div>
           </Card>
         ) : (
@@ -395,16 +622,16 @@ export const BulkScreeningView: React.FC = () => {
                 </div>
                 {inFlightItem && (
                   <div className="text-slate-600 truncate max-w-xs font-mono text-[11px] pt-1">
-                    Analyzing: <span className="font-semibold text-slate-800">{inFlightItem.file.name}</span>
+                    Analyzing:{' '}
+                    <span className="font-semibold text-slate-800">{inFlightItem.file.name}</span>
                   </div>
                 )}
               </div>
             </div>
           </Card>
-        )
-      )}
+        ))}
 
-      {/* Top Input Form (Upload + JD) */}
+      {/* Top Input Form (Upload/Pool + JD) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Left: Resume Source Section (5 cols) */}
         <div className="lg:col-span-5 space-y-4">
@@ -422,26 +649,26 @@ export const BulkScreeningView: React.FC = () => {
               <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 rounded-lg text-xs font-medium">
                 <button
                   type="button"
-                  disabled={isLoading}
+                  disabled={isLoading || isPoolUploading}
                   onClick={() => setUsePreIndexedCorpus(true)}
                   className={`py-2 px-3 rounded-md transition-all flex items-center justify-center gap-1.5 ${
                     usePreIndexedCorpus
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-500 hover:text-slate-800'
-                  } ${isLoading ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  } ${isLoading || isPoolUploading ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
                   <Database className="w-3.5 h-3.5 text-emerald-600" />
                   <span>Candidate Pool</span>
                 </button>
                 <button
                   type="button"
-                  disabled={isLoading}
+                  disabled={isLoading || isPoolUploading}
                   onClick={() => setUsePreIndexedCorpus(false)}
                   className={`py-2 px-3 rounded-md transition-all flex items-center justify-center gap-1.5 ${
                     !usePreIndexedCorpus
                       ? 'bg-white text-slate-900 font-semibold shadow-2xs'
                       : 'text-slate-500 hover:text-slate-800'
-                  } ${isLoading ? 'opacity-60 cursor-not-allowed' : ''}`}
+                  } ${isLoading || isPoolUploading ? 'opacity-60 cursor-not-allowed' : ''}`}
                 >
                   <UploadCloud className="w-3.5 h-3.5 text-indigo-600" />
                   <span>Upload Files</span>
@@ -449,14 +676,125 @@ export const BulkScreeningView: React.FC = () => {
               </div>
 
               {usePreIndexedCorpus ? (
-                <div className="p-4 rounded-xl border border-emerald-100 bg-emerald-50/40 text-xs text-slate-700 space-y-2">
-                  <div className="flex items-center gap-2 font-semibold text-emerald-900">
-                    <Database className="w-4 h-4 text-emerald-600" />
-                    <span>Candidate Repository Active</span>
+                <div className="space-y-3">
+                  <div className="p-4 rounded-xl border border-emerald-100 bg-emerald-50/40 text-xs text-slate-700 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 font-semibold text-emerald-950">
+                        <Database className="w-4 h-4 text-emerald-600 shrink-0" />
+                        {poolLoading && !poolInfo ? (
+                          <span>Loading candidate pool...</span>
+                        ) : poolInfo ? (
+                          <span>
+                            {poolInfo.total} {poolInfo.total === 1 ? 'resume' : 'resumes'} in the pool
+                          </span>
+                        ) : (
+                          <span>Candidate Pool</span>
+                        )}
+                      </div>
+                    </div>
+
+                    {poolError && (
+                      <div className="text-[11px] text-rose-700 flex items-center gap-1.5">
+                        <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                        <span>{poolError}</span>
+                      </div>
+                    )}
+
+                    {unreadablePoolResumes.length > 0 && (
+                      <div className="space-y-1.5">
+                        <button
+                          type="button"
+                          onClick={() => setShowUnreadablePoolFiles((prev) => !prev)}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-800 hover:text-amber-950"
+                        >
+                          <span>· {unreadablePoolResumes.length} could not be read</span>
+                          {showUnreadablePoolFiles ? (
+                            <ChevronUp className="w-3 h-3" />
+                          ) : (
+                            <ChevronDown className="w-3 h-3" />
+                          )}
+                        </button>
+
+                        {showUnreadablePoolFiles && (
+                          <div className="mt-1 space-y-1.5 max-h-32 overflow-y-auto bg-white/80 p-2.5 rounded-lg border border-amber-200/70">
+                            {unreadablePoolResumes.map((r) => (
+                              <div key={r.resume_id} className="text-[11px] space-y-0.5">
+                                <span className="font-mono font-medium text-slate-800 block truncate">
+                                  {r.file_name}
+                                </span>
+                                <span className="text-amber-800 block">
+                                  {r.error || r.status}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
+                    <p className="text-slate-600 leading-relaxed">
+                      Ranks every readable resume in the pool by relevance (60% semantic similarity + 40% skill coverage).
+                    </p>
+
+                    <div className="pt-1 flex items-center gap-2">
+                      <input
+                        type="file"
+                        ref={poolFileInputRef}
+                        multiple
+                        accept=".pdf,application/pdf"
+                        onChange={handlePoolFilesSelected}
+                        disabled={isLoading || isPoolUploading}
+                        className="hidden"
+                      />
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        isLoading={isPoolUploading}
+                        disabled={isLoading || isPoolUploading}
+                        onClick={() => poolFileInputRef.current?.click()}
+                        leftIcon={!isPoolUploading ? <Plus className="w-3.5 h-3.5 text-emerald-600" /> : undefined}
+                        className="bg-white"
+                      >
+                        Add resumes to pool
+                      </Button>
+                    </div>
                   </div>
-                  <p className="text-slate-600 leading-relaxed">
-                    Evaluates all candidate profiles currently stored in the candidate repository against the job requirements.
-                  </p>
+
+                  {/* Pool upload feedback list */}
+                  {poolUploadStatuses.length > 0 && (
+                    <div className="p-3 rounded-lg border border-slate-200 bg-slate-50/70 space-y-1.5 text-xs max-h-36 overflow-y-auto">
+                      {poolUploadStatuses.map((item, idx) => (
+                        <div
+                          key={`${item.fileName}-${idx}`}
+                          className="flex items-center justify-between gap-2 text-[11px]"
+                        >
+                          <span className="font-mono text-slate-700 truncate max-w-[170px]">
+                            {item.fileName}
+                          </span>
+                          <span
+                            className={`font-medium flex items-center gap-1 shrink-0 ${
+                              item.status === 'added'
+                                ? 'text-emerald-700'
+                                : item.status === 'already_in_pool'
+                                ? 'text-slate-600'
+                                : item.status === 'error'
+                                ? 'text-rose-700'
+                                : 'text-slate-500'
+                            }`}
+                          >
+                            {item.status === 'added' && <CheckCircle2 className="w-3 h-3" />}
+                            {item.status === 'already_in_pool' && <Info className="w-3 h-3" />}
+                            {item.status === 'error' && <AlertCircle className="w-3 h-3" />}
+                            {item.status === 'uploading' && <Loader2 className="w-3 h-3 animate-spin" />}
+                            <span className="max-w-[160px] truncate" title={item.message}>
+                              {item.message}
+                            </span>
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-3">
@@ -524,7 +862,7 @@ export const BulkScreeningView: React.FC = () => {
             title="Target Job Description"
             subtitle="Paste target job requirements for ranking"
           >
-            <div className="space-y-2">
+            <div className="space-y-3">
               <textarea
                 rows={7}
                 value={jobDescription}
@@ -535,25 +873,46 @@ export const BulkScreeningView: React.FC = () => {
                   isLoading ? 'opacity-60 cursor-not-allowed' : ''
                 }`}
               />
-              <div className="flex items-center justify-between text-xs text-slate-400">
+              <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-400">
                 <span>{jobDescription.length} characters</span>
-                <Button
-                  size="md"
-                  variant="primary"
-                  onClick={handleStartScreening}
-                  isLoading={isLoading}
-                  disabled={isLoading || !jobDescription.trim()}
-                  rightIcon={<ArrowRight className="w-4 h-4" />}
-                >
-                  Screen & Rank Candidates
-                </Button>
+
+                <div className="flex items-center gap-3 ml-auto">
+                  {usePreIndexedCorpus && (
+                    <label className="flex items-center gap-1.5 text-xs text-slate-600">
+                      <span>Show top</span>
+                      <select
+                        value={topN}
+                        onChange={(e) => setTopN(Number(e.target.value))}
+                        disabled={isLoading}
+                        aria-label="Show top"
+                        className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                      >
+                        <option value={5}>5</option>
+                        <option value={10}>10</option>
+                        <option value={20}>20</option>
+                        <option value={50}>50</option>
+                      </select>
+                    </label>
+                  )}
+
+                  <Button
+                    size="md"
+                    variant="primary"
+                    onClick={handleStartScreening}
+                    isLoading={isLoading}
+                    disabled={isLoading || isPoolUploading || !jobDescription.trim()}
+                    rightIcon={<ArrowRight className="w-4 h-4" />}
+                  >
+                    Screen & Rank Candidates
+                  </Button>
+                </div>
               </div>
             </div>
           </Card>
         </div>
       </div>
 
-      {/* Could not analyze (N) list */}
+      {/* Could not analyze (N) list (Upload Files mode) */}
       {!isLoading && failedList.length > 0 && (
         <div className="p-4 rounded-xl border border-rose-200 bg-rose-50/40 text-xs space-y-2">
           <div className="flex items-center gap-2 font-semibold text-rose-900">
@@ -573,14 +932,77 @@ export const BulkScreeningView: React.FC = () => {
         </div>
       )}
 
+      {/* Candidate Pool Screening Header (Meta, Skill Source, JD Skills, Warnings) */}
+      {!isLoading && resultsMode === 'relevance' && screeningMeta && (
+        <div className="space-y-3">
+          <div className="bg-white p-4 sm:p-5 rounded-xl border border-slate-200 shadow-2xs space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                {screeningMeta.job_title && (
+                  <h3 className="text-sm sm:text-base font-bold text-slate-900">
+                    {screeningMeta.job_title}
+                  </h3>
+                )}
+                <p className="text-xs sm:text-sm font-medium text-slate-700">
+                  Ranked {screeningMeta.total_candidates} candidates · showing top {screeningMeta.returned}
+                </p>
+              </div>
+
+              {screeningMeta.skill_source && (
+                <span
+                  className={`text-xs font-medium px-2.5 py-1 rounded-full border ${
+                    screeningMeta.skill_source === 'ai'
+                      ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                      : 'bg-amber-50 text-amber-800 border-amber-200'
+                  }`}
+                >
+                  {screeningMeta.skill_source === 'ai'
+                    ? 'Skills: AI-extracted'
+                    : 'Skills: keywords (AI unavailable)'}
+                </span>
+              )}
+            </div>
+
+            {screeningMeta.jd_skills && screeningMeta.jd_skills.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                {screeningMeta.jd_skills.map((skill, idx) => (
+                  <span
+                    key={idx}
+                    className="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 border border-slate-200"
+                  >
+                    {skill}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {screeningMeta.warnings && screeningMeta.warnings.length > 0 && (
+            <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/70 text-xs text-amber-900 space-y-1.5">
+              {screeningMeta.warnings.map((w, idx) => (
+                <div key={idx} className="flex items-start gap-2">
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{w}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Results Section */}
       <div className="space-y-4">
         {candidates.length > 0 ? (
           viewMode === 'table' ? (
             <CandidateTable
               candidates={candidates}
+              mode={resultsMode}
+              screeningKey={screeningRunKey}
               onSelectCandidate={handleOpenCandidate}
               onCompareCandidates={handleOpenCompare}
+              onRunFullAnalysis={resultsMode === 'relevance' ? handleRunFullAnalysis : undefined}
+              analyzingResumeId={analyzingResumeId}
+              analysisErrors={analysisErrors}
             />
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
@@ -588,7 +1010,12 @@ export const BulkScreeningView: React.FC = () => {
                 <CandidateCard
                   key={cand.resume_id}
                   candidate={cand}
+                  mode={resultsMode}
                   onSelect={handleOpenCandidate}
+                  onRunFullAnalysis={resultsMode === 'relevance' ? handleRunFullAnalysis : undefined}
+                  isAnalyzing={analyzingResumeId === cand.resume_id}
+                  anyAnalyzing={analyzingResumeId !== null}
+                  analysisError={analysisErrors[cand.resume_id]}
                 />
               ))}
             </div>
@@ -607,6 +1034,7 @@ export const BulkScreeningView: React.FC = () => {
       {/* Side-by-Side Comparison Modal */}
       <CandidateCompareModal
         candidates={candidatesToCompare}
+        mode={resultsMode}
         isOpen={compareModalOpen}
         onClose={() => setCompareModalOpen(false)}
         onSelectCandidate={(cand) => {
