@@ -84,7 +84,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                 {/* Candidate Header */}
                 <div>
                   <div className="flex items-center justify-between mb-2">
-                    <StatusBadge verdict={cand.verdict} size="sm" />
+                    {cand.verdict ? <StatusBadge verdict={cand.verdict} size="sm" /> : <span />}
                     <span className="text-xs font-mono text-slate-400">
                       Rank #{sorted.findIndex((x) => x.resume_id === cand.resume_id) + 1}
                     </span>
@@ -128,7 +128,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                       Matched Skills
                     </span>
                     <span className="font-semibold text-emerald-700">
-                      {cand.matched_skills.length} skills
+                      {(cand.matched_skills || []).length} skills
                     </span>
                   </div>
 
@@ -138,7 +138,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                       Skill Gaps
                     </span>
                     <span className="font-semibold text-amber-700">
-                      {cand.missing_skills.length} missing
+                      {(cand.missing_skills || []).length} missing
                     </span>
                   </div>
 
@@ -164,7 +164,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                     Top Verified Skills
                   </span>
                   <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
-                    {cand.matched_skills.slice(0, 4).map((skill, idx) => (
+                    {(cand.matched_skills || []).slice(0, 4).map((skill, idx) => (
                       <span
                         key={idx}
                         className="text-[10px] font-medium px-2 py-0.5 rounded bg-white text-slate-700 border border-slate-200"
@@ -172,9 +172,9 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                         {skill}
                       </span>
                     ))}
-                    {cand.matched_skills.length > 4 && (
+                    {(cand.matched_skills || []).length > 4 && (
                       <span className="text-[10px] text-slate-400 py-0.5">
-                        +{cand.matched_skills.length - 4} more
+                        +{(cand.matched_skills || []).length - 4} more
                       </span>
                     )}
                   </div>

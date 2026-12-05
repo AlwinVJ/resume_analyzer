@@ -19,7 +19,8 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
   subtext,
   showVerdict = true,
 }) => {
-  const safeScore = Math.min(100, Math.max(0, Math.round(score)));
+  const numericScore = typeof score === 'number' && Number.isFinite(score) ? score : 0;
+  const safeScore = Math.min(100, Math.max(0, Math.round(numericScore)));
 
   // Dimensions based on size
   const config = {

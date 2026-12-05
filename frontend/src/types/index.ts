@@ -143,7 +143,9 @@ export interface CandidateScreeningResult {
   file_name: string;
   candidate_name: string;
   score: number; // 0 to 100
-  verdict: MatchVerdict;
+  score_type?: 'match' | 'relevance';
+  relevance?: number;
+  verdict?: MatchVerdict;
   matched_skills: string[];
   missing_skills: string[];
   experience_years?: number | null;
@@ -166,7 +168,8 @@ export interface AnalysisHistoryItem {
   file_name: string;
   job_title: string;
   score: number;
-  verdict: MatchVerdict;
+  score_type?: 'match' | 'relevance';
+  verdict?: MatchVerdict;
   date: string;
   type: 'single' | 'bulk';
   result?: MatchResult;
