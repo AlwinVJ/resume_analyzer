@@ -236,3 +236,19 @@ def test_upload_size_limit_stops_reading_early():
     with pytest.raises(FileTooLargeError):
         read_limited(big)
     assert big.tell() == 10 * 1024 * 1024 + 1
+
+
+def test_ligatures_are_expanded(tmp_path):
+    # PyMuPDF's HTML layout (like Word or LaTeX) typesets "fi"/"fl" as single ligature glyphs.
+    path = tmp_path / "lig.pdf"
+    story = fitz.Story(html="<p>" + "<br/>".join(LONG.splitlines()) + "<br/>Defined the finance workflow</p>")
+    writer = fitz.DocumentWriter(str(path))
+    device = writer.begin_page(fitz.paper_rect("a4"))
+    story.place(fitz.paper_rect("a4") + (50, 50, -50, -50))
+    story.draw(device)
+    writer.end_page()
+    writer.close()
+    raw = fitz.open(path)[0].get_text()
+    assert "ﬁ" in raw                                   # the PDF really contains ligatures
+    text, _ = extract_pdf_text(path.read_bytes(), "cv.pdf")
+    assert "Defined the finance workflow" in text

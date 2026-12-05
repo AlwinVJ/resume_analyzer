@@ -16,7 +16,7 @@ from src.analysis.experience import assess_experience
 from src.analysis.jd_cache import jd_cache as default_jd_cache
 from src.analysis.pdf_text import extract_pdf_text
 from src.analysis.profile import ResumeFacts, extract_facts
-from src.analysis.semantic import resume_windows, semantic_scorer as default_semantic_scorer
+from src.analysis.semantic import semantic_scorer as default_semantic_scorer
 from src.parsers.resume_parser import ResumeParser
 from src.schemas.errors import InvalidInputError
 from src.schemas.jd import JDProfile
@@ -191,7 +191,8 @@ class AnalysisService:
         if experience.roles_without_dates:
             warnings.append(f"{experience.roles_without_dates} role(s) had no readable dates and were not counted.")
 
-        raw_similarity, semantic_feature = self.semantic.similarity(resume_windows(sections, resume_text), jd_text)
+        raw_similarity, semantic_feature = self.semantic.similarity(
+            self.semantic.resume_chunks(sections, resume_text), jd_text)
         logger.info("Semantic similarity raw=%.3f scaled=%.3f", raw_similarity, semantic_feature)
 
         features = {

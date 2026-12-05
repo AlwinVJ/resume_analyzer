@@ -12,10 +12,14 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
   const [copied, setCopied] = useState(false);
   const [filter, setFilter] = useState<'all' | 'matched' | 'missing'>('all');
 
-  const matchPercentage = Math.round((skillGap.overlap_ratio || 0) * 100);
+  const matchedSkills = skillGap?.matched_skills || [];
+  const missingSkills = skillGap?.missing_skills || [];
+  const jdSkills = skillGap?.jd_skills || [];
+  const uncertainSkills = skillGap?.uncertain_skills || [];
+  const matchPercentage = Math.round((skillGap?.overlap_ratio || 0) * 100);
 
   const handleCopyMissing = () => {
-    const text = skillGap.missing_skills.map((s) => s.skill).join(', ');
+    const text = missingSkills.map((s) => s.skill).join(', ');
     navigator.clipboard.writeText(text);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
@@ -27,8 +31,8 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
     return s.importance >= 0.8;
   };
 
-  const requiredMissing = skillGap.missing_skills.filter(isRequired);
-  const preferredMissing = skillGap.missing_skills.filter((s) => !isRequired(s));
+  const requiredMissing = missingSkills.filter(isRequired);
+  const preferredMissing = missingSkills.filter((s) => !isRequired(s));
 
   return (
     <Card
@@ -38,7 +42,7 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
           <span>Skill Coverage & Gap Analysis</span>
         </div>
       }
-      subtitle={`Matched ${skillGap.matched_skills.length} of ${skillGap.jd_skills.length} target skills (${matchPercentage}%)`}
+      subtitle={`Matched ${matchedSkills.length} of ${jdSkills.length} target skills (${matchPercentage}%)`}
       action={
         <div className="flex items-center gap-2">
           <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
@@ -56,7 +60,7 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
                 filter === 'matched' ? 'bg-white font-medium text-slate-900 shadow-2xs' : 'text-slate-500'
               }`}
             >
-              Matched ({skillGap.matched_skills.length})
+              Matched ({matchedSkills.length})
             </button>
             <button
               onClick={() => setFilter('missing')}
@@ -64,11 +68,11 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
                 filter === 'missing' ? 'bg-white font-medium text-slate-900 shadow-2xs' : 'text-slate-500'
               }`}
             >
-              Gaps ({skillGap.gap_count})
+              Gaps ({skillGap?.gap_count ?? missingSkills.length})
             </button>
           </div>
 
-          {skillGap.missing_skills.length > 0 && (
+          {missingSkills.length > 0 && (
             <button
               onClick={handleCopyMissing}
               className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg shadow-2xs transition-colors"
@@ -88,13 +92,13 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
             <div className="flex items-center justify-between mb-2.5">
               <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Verified Matched Skills ({skillGap.matched_skills.length})
+                Verified Matched Skills ({matchedSkills.length})
               </span>
             </div>
-            {skillGap.matched_skills.length > 0 ? (
+            {matchedSkills.length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                {skillGap.matched_skills.map((skill, idx) => {
-                  const ev = skillGap.evidence_map?.[skill];
+                {matchedSkills.map((skill, idx) => {
+                  const ev = skillGap?.evidence_map?.[skill];
                   return (
                     <SkillBadge
                       key={idx}
@@ -152,21 +156,21 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
               </div>
             )}
 
-            {skillGap.missing_skills.length === 0 && (
+            {missingSkills.length === 0 && (
               <p className="text-xs text-emerald-600 font-medium">All target skills are matched!</p>
             )}
           </div>
         )}
 
         {/* Uncertain or unverified items if any */}
-        {skillGap.uncertain_skills && skillGap.uncertain_skills.length > 0 && (
+        {uncertainSkills.length > 0 && (
           <div className="pt-2 border-t border-slate-100">
             <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-2">
               <AlertTriangle className="w-3.5 h-3.5 text-slate-400" />
-              Contextually Uncertain Skills ({skillGap.uncertain_skills.length})
+              Contextually Uncertain Skills ({uncertainSkills.length})
             </span>
             <div className="flex flex-wrap gap-2">
-              {skillGap.uncertain_skills.map((skill, idx) => (
+              {uncertainSkills.map((skill, idx) => (
                 <SkillBadge key={idx} name={skill} type="neutral" />
               ))}
             </div>

@@ -1,70 +1,53 @@
-"""Semantic similarity between a resume and a JD with the project's embedding model.
+"""Semantic similarity between one resume and a JD for /analyze (see src/rag/coverage.py).
 
-all-MiniLM-L6-v2 reads at most ~256 tokens per text, so both documents are split into
-~120-word windows. For every JD window we take its best-matching resume window, then
-average: "how much of the JD is covered somewhere in the resume".
-The raw cosine (typically 0.1-0.7 for this model) is mapped linearly to 0..1 using
-SEMANTIC_SIM_FLOOR / SEMANTIC_SIM_CEILING from settings.
+Both texts are split with the same token-aware chunker the Candidate Pool uses, so a long
+section is never cut off at the model's 256-token limit.
 """
 import threading
 
-import numpy as np
-
+from src.rag.chunking import approx_tokens, split_text
+from src.rag.coverage import coverage, jd_chunks, normalise, scale  # noqa: F401  (scale re-exported)
 from configs.settings import settings
 from src.schemas.errors import ModelUnavailableError
 
-WINDOW_WORDS = 120
-STEP_WORDS = 90
-
-
-def windows(text: str, size: int = WINDOW_WORDS, step: int = STEP_WORDS) -> list[str]:
-    words = (text or "").split()
-    if not words:
-        return []
-    if len(words) <= size:
-        return [" ".join(words)]
-    return [" ".join(words[i:i + size]) for i in range(0, max(1, len(words) - size + step), step)]
-
-
-def resume_windows(sections: dict[str, str], full_text: str) -> list[str]:
-    chunks = [w for text in sections.values() if text for w in windows(text)]
-    return chunks or windows(full_text)
-
-
-def scale(raw: float) -> float:
-    floor, ceiling = settings.SEMANTIC_SIM_FLOOR, settings.SEMANTIC_SIM_CEILING
-    return float(min(max((raw - floor) / (ceiling - floor), 0.0), 1.0))
-
 
 class SemanticScorer:
-    def __init__(self, encode=None):
-        """encode: optional function list[str] -> array (tests pass a fake one)."""
+    def __init__(self, encode=None, count_tokens=None):
+        """encode / count_tokens: optional replacements (tests pass fakes). By default the
+        shared embedding model is used."""
         self._encode = encode
+        self._count_tokens = count_tokens
         self._lock = threading.Lock()
 
-    def _get_encode(self):
+    def _model_functions(self):
         if self._encode is None:
             with self._lock:
                 if self._encode is None:
                     try:
-                        from src.rag.embedding import EmbeddingModel
-                        self._encode = EmbeddingModel().encode
+                        from src.rag.embedding import get_embedding_model
+                        model = get_embedding_model()
                     except Exception as e:
                         raise ModelUnavailableError(
                             "The embedding model could not be loaded. On first use it is downloaded "
                             "from Hugging Face, so an internet connection is needed once.") from e
-        return self._encode
+                    self._encode = model.encode
+                    self._count_tokens = self._count_tokens or model.count_tokens
+        return self._encode, self._count_tokens or approx_tokens
+
+    def resume_chunks(self, sections: dict[str, str], full_text: str) -> list[str]:
+        _, count = self._model_functions()
+        chunks = [c for text in sections.values() if text
+                  for c in split_text(text, count, settings.RESUME_CHUNK_TOKENS)]
+        return chunks or split_text(full_text, count, settings.RESUME_CHUNK_TOKENS)
 
     def similarity(self, resume_chunks: list[str], jd_text: str) -> tuple[float, float]:
-        """Return (raw cosine, scaled 0..1)."""
-        jd_chunks = windows(jd_text)
-        if not resume_chunks or not jd_chunks:
+        """Return (raw cosine coverage, scaled 0..1)."""
+        encode, count = self._model_functions()
+        jd = jd_chunks(jd_text, count)
+        if not resume_chunks or not jd:
             return 0.0, 0.0
-        encode = self._get_encode()
-        vectors = np.asarray(encode(resume_chunks + jd_chunks), dtype="float32")
-        vectors /= np.linalg.norm(vectors, axis=1, keepdims=True) + 1e-12
-        resume_vecs, jd_vecs = vectors[:len(resume_chunks)], vectors[len(resume_chunks):]
-        raw = float((jd_vecs @ resume_vecs.T).max(axis=1).mean())
+        vectors = normalise(encode(resume_chunks + jd))
+        raw = coverage(vectors[len(resume_chunks):], vectors[:len(resume_chunks)])
         return raw, scale(raw)
 
 

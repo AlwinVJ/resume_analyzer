@@ -27,22 +27,34 @@ export const DashboardView: React.FC = () => {
   });
 
   useEffect(() => {
+    const applyHistoryStats = (history: AnalysisHistoryItem[]) => {
+      if (!Array.isArray(history) || history.length === 0) return;
+
+      const matchItems = history.filter(
+        (h) => h.score_type !== 'relevance' && typeof h.score === 'number' && Number.isFinite(h.score)
+      );
+      const totalScore = matchItems.reduce((acc, h) => acc + h.score, 0);
+      const topScore =
+        matchItems.length > 0 ? Math.max(...matchItems.map((h) => h.score)) : 0;
+
+      setStats({
+        totalAnalyzed: history.length,
+        totalScreeningSessions: history.filter((h) => h.type === 'bulk').length,
+        averageScore: matchItems.length > 0 ? Math.round(totalScore / matchItems.length) : 0,
+        topScore: topScore,
+        recentAnalyses: history.slice(0, 5),
+      });
+    };
+
+    // Hydrate immediately from local history so UI is responsive even if /history fails
+    applyHistoryStats(historyApi.getLocalHistory());
+
     const loadStats = async () => {
       try {
         const history = await historyApi.getHistory();
-        if (history && history.length > 0) {
-          const totalScore = history.reduce((acc, h) => acc + h.score, 0);
-          const topScore = Math.max(...history.map((h) => h.score));
-          setStats({
-            totalAnalyzed: history.length,
-            totalScreeningSessions: history.filter((h) => h.type === 'bulk').length,
-            averageScore: Math.round(totalScore / history.length),
-            topScore: topScore,
-            recentAnalyses: history.slice(0, 5),
-          });
-        }
+        applyHistoryStats(history);
       } catch {
-        // Leave default zero state
+        // Keep local or default zero state
       }
     };
 
@@ -243,12 +255,20 @@ export const DashboardView: React.FC = () => {
                 </div>
 
                 <div className="flex items-center gap-4 text-xs">
-                  <StatusBadge verdict={item.verdict} size="sm" />
-                  <span className="font-bold font-mono text-slate-800 text-sm">
-                    {item.score}%
-                  </span>
+                  {item.score_type === 'relevance' ? (
+                    <span className="font-bold font-mono text-slate-800 text-sm">
+                      Top relevance {typeof item.score === 'number' ? item.score : '—'}
+                    </span>
+                  ) : (
+                    <>
+                      {item.verdict && <StatusBadge verdict={item.verdict} size="sm" />}
+                      <span className="font-bold font-mono text-slate-800 text-sm">
+                        {typeof item.score === 'number' ? `${item.score}%` : '—'}
+                      </span>
+                    </>
+                  )}
                   <span className="text-slate-400 hidden sm:inline">
-                    {item.date}
+                    {item.date || ''}
                   </span>
                   <ArrowRight className="w-3.5 h-3.5 text-slate-300" />
                 </div>

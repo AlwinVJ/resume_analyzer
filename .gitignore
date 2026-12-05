@@ -27,8 +27,8 @@ Thumbs.db
 # Environment variables
 .env
 
-storage/*.bin
-storage/*.pkl
+# Generated index and evaluation caches
+storage/
 
 *.log
 

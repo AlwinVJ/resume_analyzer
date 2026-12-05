@@ -53,12 +53,13 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
   };
 
   const filteredAndSortedCandidates = useMemo(() => {
-    return candidates
+    const q = searchQuery.toLowerCase();
+    return (candidates || [])
       .filter((c) => {
         const matchesQuery =
-          c.candidate_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          c.file_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          c.matched_skills.some((s) => s.toLowerCase().includes(searchQuery.toLowerCase()));
+          (c.candidate_name || '').toLowerCase().includes(q) ||
+          (c.file_name || '').toLowerCase().includes(q) ||
+          (c.matched_skills || []).some((s) => (s || '').toLowerCase().includes(q));
 
         const matchesVerdict = verdictFilter === 'all' || c.verdict === verdictFilter;
 
@@ -67,9 +68,9 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
       .sort((a, b) => {
         let comp = 0;
         if (sortField === 'score') {
-          comp = a.score - b.score;
+          comp = (a.score ?? 0) - (b.score ?? 0);
         } else if (sortField === 'name') {
-          comp = a.candidate_name.localeCompare(b.candidate_name);
+          comp = (a.candidate_name || '').localeCompare(b.candidate_name || '');
         } else if (sortField === 'experience') {
           const aExp = a.experience_years;
           const bExp = b.experience_years;
@@ -209,12 +210,12 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
                     <td className="py-3.5 px-4">
                       <div className="flex items-start gap-2.5">
                         <div className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 font-semibold text-xs shrink-0 mt-0.5">
-                          {cand.candidate_name.charAt(0)}
+                          {(cand.candidate_name || '?').charAt(0)}
                         </div>
                         <div>
                           <div className="font-semibold text-slate-900 hover:text-emerald-600 cursor-pointer transition-colors"
                                onClick={() => onSelectCandidate(cand)}>
-                            {cand.candidate_name}
+                            {cand.candidate_name || cand.file_name}
                           </div>
                           <div className="text-[11px] font-mono text-slate-400 truncate max-w-xs">
                             {cand.file_name}
@@ -229,33 +230,37 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
                         <div className="w-12 bg-slate-100 rounded-full h-2 overflow-hidden">
                           <div
                             className={`h-full rounded-full ${
-                              cand.score >= STRONG_MATCH_MIN
+                              (cand.score ?? 0) >= STRONG_MATCH_MIN
                                 ? 'bg-emerald-500'
-                                : cand.score >= MODERATE_MATCH_MIN
+                                : (cand.score ?? 0) >= MODERATE_MATCH_MIN
                                 ? 'bg-amber-500'
                                 : 'bg-rose-500'
                             }`}
-                            style={{ width: `${cand.score}%` }}
+                            style={{ width: `${Math.min(100, Math.max(0, cand.score ?? 0))}%` }}
                           />
                         </div>
-                        <span className="font-bold text-slate-900 font-mono">{cand.score}%</span>
+                        <span className="font-bold text-slate-900 font-mono">{cand.score ?? 0}%</span>
                       </div>
                     </td>
 
                     {/* Classification */}
                     <td className="py-3.5 px-4">
-                      <StatusBadge verdict={cand.verdict} size="sm" />
+                      {cand.verdict ? (
+                        <StatusBadge verdict={cand.verdict} size="sm" />
+                      ) : (
+                        <span className="text-xs text-slate-400">—</span>
+                      )}
                     </td>
 
                     {/* Skills Overlap */}
                     <td className="py-3.5 px-4">
                       <div className="flex items-center gap-1.5 flex-wrap max-w-xs">
                         <span className="font-medium text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded text-[11px] border border-emerald-200/60">
-                          {cand.matched_skills.length} matched
+                          {(cand.matched_skills || []).length} matched
                         </span>
-                        {cand.missing_skills.length > 0 && (
+                        {(cand.missing_skills || []).length > 0 && (
                           <span className="text-slate-500 text-[11px]">
-                            ({cand.missing_skills.length} missing)
+                            ({(cand.missing_skills || []).length} missing)
                           </span>
                         )}
                       </div>
