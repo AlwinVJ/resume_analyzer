@@ -79,8 +79,8 @@ score_resume(resume_data, jd_data)    → final score (0–100), verdict, per-fe
 | LLM JD parser | `src/parsers/job_description_parser_llm.py` | ✅ Integrated in `POST /analyze` (needs Groq key) |
 | Skill engine | `src/skill_engine/` | ✅ Integrated in `POST /analyze` (needs Groq key) |
 | Scoring engine | `src/scoring/` | ✅ Integrated in `POST /analyze` |
-| Rerankers, query expansion, RAG pipeline | `src/rag/` | 🔌 Implemented; not used by the API |
-| Database and `/history` | — | ❌ Not implemented (history is kept in the browser) |
+| BM25 / hybrid retrieval, rerankers, query expansion, RAG pipeline | `src/rag/` | 🔌 Implemented; not used by the API |
+| Resume upload, 1:1 analysis endpoint, database | — | ✅ Implemented |
 
 ✅ working · 🟡 partial · 🔌 implemented but not integrated · ❌ missing
 
