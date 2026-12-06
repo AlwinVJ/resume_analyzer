@@ -19,6 +19,7 @@ Screens resumes against a job description. Resume PDFs are parsed into sections,
 - [Running the screening API](#running-the-screening-api)
 - [Using the standalone modules](#using-the-standalone-modules)
 - [Configuration](#configuration)
+- [Persistent Storage and Render Deployment](#persistent-storage-and-render-deployment)
 - [Testing](#testing)
 - [Known limitations](#known-limitations)
 - [Roadmap](#roadmap)
@@ -401,11 +402,97 @@ result = score_resume(
 | `LLM_TIMEOUT_S`, `LLM_MAX_TOKENS` | `.env` | `60`, `4096` | Every LLM call |
 | `LLM_REASONING_EFFORT` | `.env` | `low` | gpt-oss models only |
 | `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Retries after 429 / 5xx / network errors |
-| `RESUME_LIBRARY_DIR` | `.env` | `data/resumes` | The candidate pool folder |
+| `DATA_DIR` | `.env` | `./storage` (`/var/data` in Docker) | Root persistent data directory (`uploads/`, `indexes/`, `metadata/`, `cache/`) |
+| `HF_HOME` | `.env` | `DATA_DIR/cache/huggingface` | Hugging Face / Sentence-Transformers model cache |
+| `RESUME_LIBRARY_DIR` | `.env` | `DATA_DIR/uploads` | Optional override for the candidate pool PDF folder |
 | `RESUME_CHUNK_TOKENS`, `JD_CHUNK_TOKENS` | `.env` | `200`, `120` | Chunk sizes (the model reads at most 256 tokens) |
 | `SCREEN_SEMANTIC_WEIGHT`, `SCREEN_SKILL_WEIGHT` | `.env` | `0.6`, `0.4` | Relevance blend in `/screen` |
 
 If you change the embedding model or the resume chunk size, the pool is re-embedded automatically on the next start.
+
+---
+
+## Persistent Storage and Render Deployment
+
+### Why persistent storage is necessary
+
+Container filesystems on platforms such as Render are ephemeral: every restart or new deployment replaces the container's writable layer. Without an attached persistent disk, uploaded candidate resumes, extracted resume metadata, embeddings, FAISS indexes, and downloaded Hugging Face model weights would be lost on every restart or redeploy.
+
+### Environment variables (`DATA_DIR` and `HF_HOME`)
+
+All runtime-generated data and model caches are configured centrally in `configs/settings.py`:
+
+- **`DATA_DIR`**: Root directory for persistent application storage.
+  - **Production / Docker default**: `/var/data` (set in `Dockerfile`)
+  - **Local development default**: `./storage` (resolved relative to the repository root)
+- **`HF_HOME`**: Directory for Hugging Face Hub and Sentence Transformers (`all-MiniLM-L6-v2`) model weights.
+  - **Production / Docker default**: `/var/data/cache/huggingface`
+  - **Local development default**: `<DATA_DIR>/cache/huggingface`
+
+All required subdirectories are created automatically and verified for write access during FastAPI startup.
+
+### Directory structure
+
+```text
+<DATA_DIR>/                         # /var/data on Render, ./storage locally
+├── uploads/                        # Uploaded candidate PDF resumes (POST /resumes)
+├── indexes/
+│   ├── embeddings.npz              # Candidate chunk embeddings (float32, no pickle)
+│   └── faiss_index.bin             # Persisted FAISS vector index (IndexFlatL2)
+├── metadata/
+│   └── library.json                # Parsed resume metadata, sections, chunks, SHA-256 hashes
+└── cache/
+    └── huggingface/                # Cached all-MiniLM-L6-v2 model weights (HF_HOME)
+```
+
+### Which data is persisted
+
+- **Uploaded resumes (`uploads/`)**: Validated candidate PDFs stored exclusively on the backend disk (never exposed through Nginx static routes).
+- **Candidate index & metadata (`indexes/`, `metadata/`)**: Parsed text, section maps, SHA-256 deduplication records, chunk embeddings, and the FAISS index. On startup, existing files are validated and reused without re-embedding unchanged resumes.
+- **Model cache (`cache/huggingface/`)**: Downloaded `all-MiniLM-L6-v2` weights, reused across restarts and deployments.
+
+### Exact Render Dashboard settings
+
+Create a **Web Service** on Render connected to this repository with a **Persistent Disk** attached:
+
+| Setting | Value |
+|---|---|
+| **Runtime** | `Docker` |
+| **Dockerfile Path** | `./Dockerfile` |
+| **Docker Build Context Directory** | `.` (repository root) |
+| **Health Check Path** | `/api/health` |
+| **Persistent Disk Mount Path** | `/var/data` |
+| **Persistent Disk Size** | `5 GB` (adjust based on resume pool volume; minimum `1 GB`) |
+| **Environment Variable: `DATA_DIR`** | `/var/data` |
+| **Environment Variable: `HF_HOME`** | `/var/data/cache/huggingface` |
+| **Environment Variable: `GROQ_API_KEY`** | `<your-groq-api-key>` (Secret) |
+| **Environment Variable: `GROQ_MODEL`** | `openai/gpt-oss-120b` |
+
+> **Note:** Render mounts the Persistent Disk at runtime (not during `docker build`), and single-instance services should be used when attaching a Persistent Disk.
+
+### Testing persistent storage locally with Docker
+
+Use a host directory bind-mounted to `/var/data` so data survives container deletion and image rebuilds:
+
+```bash
+mkdir -p ./local_render_data
+docker build -t resume-analyzer .
+docker run -d --name resume-analyzer -p 10000:10000 \
+  --env-file .env \
+  -e DATA_DIR=/var/data \
+  -e HF_HOME=/var/data/cache/huggingface \
+  -v "$(pwd)/local_render_data:/var/data" \
+  resume-analyzer
+```
+
+Upload a resume at `http://localhost:10000/`, run screening, then stop/remove the container and start a new container pointing to the same `./local_render_data` bind mount — uploaded resumes, indexes, and model cache persist across replacements.
+
+### Backup, retention, and cleanup
+
+- **No silent auto-deletion:** Starting a new screening request or restarting the server never deletes existing uploaded resumes or indexes.
+- **Per-candidate removal:** Administrators or users can remove a candidate via `DELETE /api/resumes/{resume_id}`, which deletes both the PDF under `uploads/` and its entries in `metadata/library.json`, `indexes/embeddings.npz`, and `indexes/faiss_index.bin`.
+- **Backups:** Use Render Disk Snapshots in the Render Dashboard (or archive `/var/data/uploads`, `/var/data/metadata`, and `/var/data/indexes`). The `cache/` folder does not need to be backed up because model weights re-download automatically if absent.
+- **Manual cleanup:** To reset the entire candidate pool, stop the service (or remove files via Render Shell) and delete files under `/var/data/uploads/`, `/var/data/indexes/`, and `/var/data/metadata/`, or call `POST /api/resumes/reindex` after updating files on disk.
 
 ---
 

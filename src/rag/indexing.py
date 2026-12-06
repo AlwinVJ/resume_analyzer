@@ -1,5 +1,7 @@
 import json
+import os
 from dataclasses import asdict
+from pathlib import Path
 
 import faiss
 
@@ -23,24 +25,33 @@ class VectorIndex:
         return distances, indices
     
     def save_index(self, file_path):
+        target = Path(file_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f"{target.name}.tmp")
         logger.info(
             f"Saving FAISS index "
-            f"to {file_path}"
+            f"to {target}"
         )
-        faiss.write_index(self.index, file_path)
+        faiss.write_index(self.index, str(tmp))
+        os.replace(tmp, target)
     
     def load_index(self, file_path):
+        target = Path(file_path)
         logger.info(
             f"Loading FAISS index "
-            f"from {file_path}"
+            f"from {target}"
         )
-        self.index = faiss.read_index(file_path)
+        self.index = faiss.read_index(str(target))
 
     def save_metadata(self, chunks, file_path):
         """Chunks are stored as JSON (not pickle, which can run code when loaded)."""
-        logger.info(f"Saving metadata to {file_path}")
-        with open(file_path, "w", encoding="utf-8") as f:
+        target = Path(file_path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp = target.with_name(f"{target.name}.tmp")
+        logger.info(f"Saving metadata to {target}")
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump([asdict(c) for c in chunks], f, ensure_ascii=False)
+        os.replace(tmp, target)
 
     def load_metadata(self, file_path):
         from src.rag.schemas import Chunk

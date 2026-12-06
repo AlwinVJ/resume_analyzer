@@ -1,17 +1,20 @@
 """The embedding model, loaded once per process and shared by /analyze and /screen."""
+import os
 import threading
 
 import numpy as np
 
-from configs.settings import MODEL_NAME
+from configs.settings import MODEL_NAME, settings
 from src.utils.logger import logger
 
 
 class EmbeddingModel:
     def __init__(self):
+        settings.HF_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        os.environ.setdefault("HF_HOME", str(settings.HF_CACHE_DIR))
         from sentence_transformers import SentenceTransformer
         logger.info("Loading embedding model %s", MODEL_NAME)
-        self.model = SentenceTransformer(MODEL_NAME)
+        self.model = SentenceTransformer(MODEL_NAME, cache_folder=str(settings.HF_CACHE_DIR))
         self.max_tokens = int(getattr(self.model, "max_seq_length", 256) or 256)
 
     def encode(self, texts):

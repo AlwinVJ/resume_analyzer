@@ -41,3 +41,6 @@ dist/
 .env.local
 .env.*.local
 *.tsbuildinfo
+
+#Resumes and JD for testing
+/eval/

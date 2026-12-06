@@ -1,6 +1,6 @@
 import { ApiError } from '../../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8000';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
@@ -70,7 +70,10 @@ export class ApiClient {
 
   private buildUrl(endpoint: string, params?: Record<string, string | number | boolean | undefined>): string {
     const cleanEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
-    const url = new URL(`${this.baseUrl}${cleanEndpoint}`);
+    const fullPath = `${this.baseUrl}${cleanEndpoint}`;
+    const isAbsolute = /^https?:\/\//i.test(fullPath);
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'http://localhost';
+    const url = isAbsolute ? new URL(fullPath) : new URL(fullPath, origin);
     if (params) {
       Object.entries(params).forEach(([key, value]) => {
         if (value !== undefined) {
@@ -78,7 +81,7 @@ export class ApiClient {
         }
       });
     }
-    return url.toString();
+    return isAbsolute ? url.toString() : `${url.pathname}${url.search}`;
   }
 
   public async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {

@@ -35,6 +35,7 @@ def _warm_up() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    settings.ensure_storage_dirs()
     if settings.WARM_UP_ON_START:
         threading.Thread(target=_warm_up, daemon=True).start()
     yield
@@ -71,6 +72,11 @@ def root():
         "message": "Resume Screening API"
     }
 
+@app.get("/health")
+def health_check():
+    return {
+        "status": "healthy"
+    }
 
 # ---------- Candidate Pool ----------
 

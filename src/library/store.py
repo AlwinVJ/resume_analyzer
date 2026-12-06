@@ -1,13 +1,14 @@
-"""The candidate pool: every PDF in RESUME_LIBRARY_DIR, indexed automatically.
+"""The candidate pool: every PDF in DATA_DIR/uploads (or RESUME_LIBRARY_DIR), indexed automatically.
 
 sync() runs before every screening (and at startup). It compares the folder with what is
 indexed, using file size + modification time and a SHA-256 of the content, and only
 re-reads and re-embeds new or changed PDFs; deleted files are dropped. Nothing has to be
 rebuilt by hand.
 
-Storage (STORAGE_DIR/library/):
-    library.json    resumes (text, sections, status) and their chunks
-    embeddings.npz  one float32 array of chunk embeddings per resume (no pickle)
+Storage layout (under DATA_DIR by default, or an explicit storage_dir in tests):
+    metadata/library.json     resumes (text, sections, status) and their chunks
+    indexes/embeddings.npz    one float32 array of chunk embeddings per resume (no pickle)
+    indexes/faiss_index.bin   FAISS IndexFlatL2 over all indexed chunk embeddings
 If the embedding model or chunk size changes, everything is re-embedded once.
 """
 import hashlib
@@ -90,13 +91,33 @@ class LibraryResume:
 
 class ResumeLibrary:
     def __init__(self, directory=None, storage_dir=None, model=None):
-        self.directory = Path(directory or settings.RESUME_LIBRARY_DIR)
-        self.storage = Path(storage_dir or (Path(settings.STORAGE_DIR) / "library"))
+        self.directory = Path(directory or settings.UPLOADS_DIR)
+        if storage_dir is not None:
+            self.storage = Path(storage_dir)
+            self.metadata_dir = self.storage
+            self.index_dir = self.storage
+        else:
+            self.storage = Path(settings.effective_storage_dir)
+            self.metadata_dir = Path(settings.METADATA_DIR)
+            self.index_dir = Path(settings.INDEXES_DIR)
         self._model = model
         self._lock = threading.RLock()
         self._resumes: dict[str, LibraryResume] = {}      # by file name
         self._vectors: dict[str, np.ndarray] = {}          # by resume_id
+        self._faiss_index = None
         self._loaded = False
+
+    @property
+    def _meta_path(self) -> Path:
+        return self.metadata_dir / "library.json"
+
+    @property
+    def _vec_path(self) -> Path:
+        return self.index_dir / "embeddings.npz"
+
+    @property
+    def _faiss_path(self) -> Path:
+        return self.index_dir / "faiss_index.bin"
 
     # ---------- model ----------
     @property
@@ -110,39 +131,105 @@ class ResumeLibrary:
         return {"version": FORMAT_VERSION, "model": settings.EMBEDDING_MODEL,
                 "chunk_tokens": settings.RESUME_CHUNK_TOKENS}
 
+    def _build_faiss_index(self):
+        ordered = sorted(
+            (r for r in self._resumes.values() if r.status == "ok"),
+            key=lambda r: r.file_name.lower(),
+        )
+        vecs = [
+            np.asarray(self._vectors[r.resume_id], dtype="float32")
+            for r in ordered
+            if r.resume_id in self._vectors and np.asarray(self._vectors[r.resume_id]).size > 0
+        ]
+        if not vecs:
+            return None, 0
+        matrix = np.vstack(vecs).astype("float32")
+        from src.rag.indexing import VectorIndex
+        vi = VectorIndex(matrix.shape[1])
+        vi.add_embeddings(matrix)
+        return vi, int(matrix.shape[0])
+
     # ---------- persistence ----------
     def _load(self) -> None:
         if self._loaded:
             return
         self._loaded = True
-        meta_path, vec_path = self.storage / "library.json", self.storage / "embeddings.npz"
-        if not meta_path.exists():
+        if not self._meta_path.exists():
             return
         try:
-            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(self._meta_path.read_text(encoding="utf-8"))
             if meta.get("signature") != self._signature():
                 logger.info("Embedding model or chunk size changed; the pool will be re-indexed")
                 return
-            vectors = np.load(vec_path, allow_pickle=False) if vec_path.exists() else {}
+            if self._vec_path.exists():
+                with np.load(self._vec_path, allow_pickle=False) as vec_file:
+                    vectors = {k: np.asarray(vec_file[k], dtype="float32") for k in vec_file.files}
+            else:
+                vectors = {}
+
+            expected_ntotal = 0
             for item in meta.get("resumes", []):
                 resume = LibraryResume(**item)
+                if resume.status == "ok":
+                    vec = vectors.get(resume.resume_id)
+                    if vec is None or vec.ndim != 2 or vec.shape[0] != len(resume.chunks):
+                        logger.warning("Incomplete embedding cache for %s; entry will be re-indexed", resume.file_name)
+                        continue
+                    self._vectors[resume.resume_id] = vec
+                    expected_ntotal += int(vec.shape[0])
                 self._resumes[resume.file_name] = resume
-                if resume.status == "ok" and resume.resume_id in vectors:
-                    self._vectors[resume.resume_id] = np.asarray(vectors[resume.resume_id], dtype="float32")
+
+            self._load_or_repair_faiss(expected_ntotal)
         except Exception as e:
             logger.warning("Could not read the saved index (%s); the pool will be re-indexed", e)
-            self._resumes, self._vectors = {}, {}
+            self._resumes, self._vectors, self._faiss_index = {}, {}, None
+
+    def _load_or_repair_faiss(self, expected_ntotal: int) -> None:
+        if expected_ntotal == 0:
+            self._faiss_index = None
+            return
+        if self._faiss_path.exists():
+            try:
+                from src.rag.indexing import VectorIndex
+                vi = VectorIndex(1)
+                vi.load_index(self._faiss_path)
+                if vi.index.ntotal == expected_ntotal:
+                    self._faiss_index = vi.index
+                    return
+                logger.warning(
+                    "FAISS index count mismatch (expected %d, found %d); rebuilding FAISS index from cached embeddings",
+                    expected_ntotal, vi.index.ntotal,
+                )
+            except Exception as e:
+                logger.warning("Could not load FAISS index (%s); rebuilding from cached embeddings", e)
+        vi, _ = self._build_faiss_index()
+        if vi is not None:
+            self.index_dir.mkdir(parents=True, exist_ok=True)
+            vi.save_index(self._faiss_path)
+            self._faiss_index = vi.index
 
     def _save(self) -> None:
-        self.storage.mkdir(parents=True, exist_ok=True)
-        meta = {"signature": self._signature(), "saved_at": _now(),
-                "resumes": [asdict(r) for r in self._resumes.values()]}
-        tmp_meta = self.storage / "library.json.tmp"
+        self.metadata_dir.mkdir(parents=True, exist_ok=True)
+        self.index_dir.mkdir(parents=True, exist_ok=True)
+        vi, ntotal = self._build_faiss_index()
+        meta = {
+            "signature": self._signature(),
+            "saved_at": _now(),
+            "faiss_ntotal": ntotal,
+            "resumes": [asdict(r) for r in self._resumes.values()],
+        }
+        tmp_meta = self.metadata_dir / "library.json.tmp"
         tmp_meta.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        tmp_vec = self.storage / "embeddings.tmp.npz"
+        tmp_vec = self.index_dir / "embeddings.tmp.npz"
         np.savez(tmp_vec, **self._vectors) if self._vectors else np.savez(tmp_vec, _empty=np.zeros((0, 1)))
-        os.replace(tmp_vec, self.storage / "embeddings.npz")
-        os.replace(tmp_meta, self.storage / "library.json")
+        os.replace(tmp_vec, self._vec_path)
+        if vi is not None:
+            vi.save_index(self._faiss_path)
+            self._faiss_index = vi.index
+        else:
+            self._faiss_path.unlink(missing_ok=True)
+            self._faiss_index = None
+        os.replace(tmp_meta, self._meta_path)
 
     # ---------- indexing ----------
     def _index_file(self, path: Path, data: bytes, sha: str, stat) -> LibraryResume:
