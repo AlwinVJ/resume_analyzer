@@ -1,30 +1,19 @@
-from src.services.screening_service import (
-    ScreeningService
-)
+"""Rank the candidate pool (data/resumes) for a sample job description.
 
-job_description = """
-We are looking for a Machine Learning Engineer
-with strong experience in Python, AWS,
-PyTorch, NLP, Transformers and FastAPI.
+    python -m scripts.check_screening_service
+"""
+from src.screening.service import ScreeningService
 
-The candidate should have experience
-building RAG applications and deploying
-models to production.
+JOB_DESCRIPTION = """
+Frontend Engineer. 3+ years building web applications with React and TypeScript.
+Experience with Next.js, state management (Redux), CSS and accessibility (WCAG).
+Testing with Jest and Cypress. Nice to have: GraphQL, Storybook.
 """
 
-results = (
-    ScreeningService.rank_candidates(
-        job_description
-    )
-)
-
-print(
-    "\n========== TOP CANDIDATES ==========\n"
-)
-
-for rank, (resume, score) in enumerate(results, start=1):
-    print(f"{rank}. {resume}")
-
-    print(f"Score: {score:.4f}")
-
-    print()
+result = ScreeningService().screen(JOB_DESCRIPTION, top_n=10)
+print(f"skills ({result['skill_source']}): {result['jd_skills']}")
+for w in result["warnings"]:
+    print("warning:", w)
+for c in result["candidates"]:
+    print(f"{c['rank']:>2}. {c['candidate_name']:28} relevance {c['relevance']:>3}  "
+          f"semantic {c['semantic_similarity']:.2f}  skills {c['skill_coverage']:.2f}  missing {c['missing_skills'][:4]}")

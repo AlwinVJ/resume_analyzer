@@ -27,8 +27,8 @@ Thumbs.db
 # Environment variables
 .env
 
-storage/*.bin
-storage/*.pkl
+# Generated index and evaluation caches
+storage/
 
 *.log
 
@@ -41,3 +41,6 @@ dist/
 .env.local
 .env.*.local
 *.tsbuildinfo
+
+#Resumes and JD for testing
+/eval/

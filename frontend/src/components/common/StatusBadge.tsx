@@ -4,7 +4,7 @@ import { MatchVerdict } from '../../types';
 import { CheckCircle2, AlertCircle, XCircle } from 'lucide-react';
 
 export interface StatusBadgeProps {
-  verdict: MatchVerdict | string;
+  verdict?: MatchVerdict | string | null;
   size?: 'sm' | 'md';
   showIcon?: boolean;
   className?: string;
@@ -16,6 +16,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   showIcon = true,
   className,
 }) => {
+  if (!verdict || typeof verdict !== 'string') {
+    return null;
+  }
+
   const normalized = verdict.toLowerCase();
 
   const isStrong = normalized.includes('strong') || normalized.includes('high') || normalized.includes('satisfied');

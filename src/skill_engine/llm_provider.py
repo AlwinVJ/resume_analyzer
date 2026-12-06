@@ -352,7 +352,8 @@ class GroqProvider(OpenAICompatibleProvider):
         **kwargs,
     ):
         settings_key = settings.GROQ_API_KEY.get_secret_value() if settings.GROQ_API_KEY else None
-        key = api_key or os.getenv("GROQ_API_KEY") or settings_key
+        raw_key = api_key or os.getenv("GROQ_API_KEY") or settings_key
+        key = raw_key.strip().strip('"').strip("'") if raw_key else None
         if not key or key == "your_groq_api_key_here":
             raise LLMProviderError(
                 "GROQ_API_KEY is not set. Please add it to your .env file or environment variables."
