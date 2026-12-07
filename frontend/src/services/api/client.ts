@@ -1,6 +1,20 @@
 import { ApiError } from '../../types';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+function resolveApiBaseUrl(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (configured) {
+    return configured;
+  }
+  if (import.meta.env.DEV) {
+    return 'http://localhost:8000';
+  }
+  if (typeof console !== 'undefined' && console.error) {
+    console.error('[Config Error] VITE_API_BASE_URL is not configured for this production build.');
+  }
+  return '';
+}
+
+const API_BASE_URL = resolveApiBaseUrl();
 
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
@@ -85,6 +99,13 @@ export class ApiClient {
   }
 
   public async request<T>(endpoint: string, options: RequestOptions = {}): Promise<T> {
+    if (!this.baseUrl) {
+      throw {
+        message: 'Application configuration error: backend API URL (VITE_API_BASE_URL) is missing.',
+        status: 0,
+      } satisfies ApiError;
+    }
+
     const { params, headers, ...customConfig } = options;
     const url = this.buildUrl(endpoint, params);
 
