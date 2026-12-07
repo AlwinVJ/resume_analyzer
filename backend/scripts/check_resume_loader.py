@@ -1,8 +1,10 @@
+from pathlib import Path
+
 from src.parsers.resume_loader import (
     ResumeLoader
 )
 
-resumes = ResumeLoader.load_resumes("data/resumes")
+resumes = ResumeLoader.load_resumes(str(Path(__file__).resolve().parent.parent / "data" / "resumes"))
 
 print()
 

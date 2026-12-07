@@ -13,7 +13,8 @@ from src.skill_engine.llm_provider import LLMProviderError
 from tests.fakes_analysis import FACTS_JSON, JD_TEXT, FakeGroq, fake_encode
 from tests.test_analysis_units import LONG, make_pdf
 
-ALEX = Path("data/resumes/Alex_Mercer_ML_Backend_Resume.pdf")
+BACKEND_ROOT = Path(__file__).resolve().parent.parent
+ALEX = BACKEND_ROOT / "data" / "resumes" / "Alex_Mercer_ML_Backend_Resume.pdf"
 
 
 @pytest.fixture
@@ -88,7 +89,7 @@ def test_bulk_reuses_the_parsed_job_description(llm):
 
 
 def test_all_sample_resumes_analyse(llm):
-    for pdf in sorted(Path("data/resumes").glob("*_Resume.pdf")):
+    for pdf in sorted((BACKEND_ROOT / "data" / "resumes").glob("*_Resume.pdf")):
         response = post(pdf)
         assert response.status_code == 200, (pdf.name, response.text)
         assert 0 <= response.json()["final_score"] <= 100

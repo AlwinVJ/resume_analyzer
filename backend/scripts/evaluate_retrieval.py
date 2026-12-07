@@ -28,7 +28,7 @@ from src.library.store import ResumeLibrary
 from src.screening.service import ScreeningService
 
 ROOT = Path(__file__).resolve().parent.parent
-EVAL = ROOT / "eval"
+EVAL = ROOT / "eval" if (ROOT / "eval").exists() else ROOT.parent / "eval"
 
 
 # ---------- data ----------

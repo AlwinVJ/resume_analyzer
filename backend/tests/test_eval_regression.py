@@ -10,6 +10,11 @@ from src.library.store import ResumeLibrary
 from src.rag.chunking import approx_tokens
 from tests.fakes_analysis import fake_encode
 
+pytestmark = pytest.mark.skipif(
+    not (ev.EVAL / "labels.csv").exists(),
+    reason="Private eval/ dataset not present",
+)
+
 
 class BagOfWordsModel:
     encode = staticmethod(lambda texts: fake_encode(list(texts)))

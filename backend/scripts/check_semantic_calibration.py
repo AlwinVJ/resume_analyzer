@@ -28,7 +28,7 @@ def main() -> None:
     scorer = SemanticScorer()
     print(f"FLOOR={settings.SEMANTIC_SIM_FLOOR}  CEILING={settings.SEMANTIC_SIM_CEILING}\n")
     print(f"{'resume':38}" + "".join(f"{k:>16}" for k in JDS))
-    for pdf in sorted(Path("data/resumes").glob("*.pdf")):
+    for pdf in sorted((Path(__file__).resolve().parent.parent / "data" / "resumes").glob("*.pdf")):
         text, _ = extract_pdf_text(pdf.read_bytes(), pdf.name)
         chunks = scorer.resume_chunks(ResumeParser.parse(text), text)
         cells = []

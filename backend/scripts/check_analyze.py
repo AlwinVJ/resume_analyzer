@@ -27,7 +27,7 @@ def main() -> int:
         i = args.index("--jd")
         jd = Path(args[i + 1]).read_text(encoding="utf-8")
         args = args[:i] + args[i + 2:]
-    pdfs = [Path(a) for a in args] or sorted(Path("data/resumes").glob("*.pdf"))
+    pdfs = [Path(a) for a in args] or sorted((Path(__file__).resolve().parent.parent / "data" / "resumes").glob("*.pdf"))
 
     service = AnalysisService()
     print(f"{'file':38} {'score':>6}  {'verdict':15} {'skills':>7}  {'exp (rel/total)':18} {'exp':6}  {'edu':16}  time")
