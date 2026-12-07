@@ -1,4 +1,4 @@
-"""Tests for centralized DATA_DIR persistent storage, FAISS persistence, and recovery."""
+"""Tests for centralized STORAGE_DIR persistent storage, FAISS persistence, and recovery."""
 import faiss
 import pytest
 
@@ -10,21 +10,30 @@ from tests.test_pool import DATA, FakeModel, JAVA
 
 def test_ensure_storage_dirs_creates_layout_and_sets_hf_home(tmp_path, monkeypatch):
     monkeypatch.delenv("HF_HOME", raising=False)
-    data_root = tmp_path / "persistent_data"
-    cfg = Settings(DATA_DIR=data_root)
+    storage_root = tmp_path / "persistent_data"
+    cfg = Settings(STORAGE_DIR=storage_root)
     cfg.ensure_storage_dirs()
 
-    assert cfg.UPLOADS_DIR == data_root / "uploads"
-    assert cfg.INDEXES_DIR == data_root / "indexes"
-    assert cfg.METADATA_DIR == data_root / "metadata"
-    assert cfg.HF_CACHE_DIR == data_root / "cache" / "huggingface"
-    for folder in (cfg.UPLOADS_DIR, cfg.INDEXES_DIR, cfg.METADATA_DIR, cfg.CACHE_DIR, cfg.HF_CACHE_DIR):
+    assert cfg.RESUMES_DIR == storage_root / "resumes"
+    assert cfg.INDEXES_DIR == storage_root / "indexes"
+    assert cfg.METADATA_DIR == storage_root / "metadata"
+    assert cfg.HF_CACHE_DIR == storage_root / "cache" / "huggingface"
+    for folder in (cfg.RESUMES_DIR, cfg.INDEXES_DIR, cfg.METADATA_DIR, cfg.CACHE_DIR, cfg.HF_CACHE_DIR):
         assert folder.is_dir()
+    assert cfg.is_storage_ready() is True
 
 
-def test_default_library_persists_uploads_metadata_embeddings_and_faiss(tmp_path, monkeypatch):
-    data_root = tmp_path / "var_data"
-    cfg = Settings(DATA_DIR=data_root)
+def test_production_requires_explicit_storage_dir(tmp_path, monkeypatch):
+    monkeypatch.delenv("STORAGE_DIR", raising=False)
+    monkeypatch.delenv("DATA_DIR", raising=False)
+    cfg = Settings(ENVIRONMENT="production", STORAGE_DIR=tmp_path / "fallback")
+    with pytest.raises(RuntimeError, match="STORAGE_DIR"):
+        cfg.ensure_storage_dirs()
+
+
+def test_default_library_persists_resumes_metadata_embeddings_and_faiss(tmp_path, monkeypatch):
+    storage_root = tmp_path / "var_data"
+    cfg = Settings(STORAGE_DIR=storage_root)
     cfg.ensure_storage_dirs()
 
     monkeypatch.setattr("src.library.store.settings", cfg)
@@ -33,12 +42,12 @@ def test_default_library_persists_uploads_metadata_embeddings_and_faiss(tmp_path
     lib = ResumeLibrary(model=FakeModel())
     resume, already = lib.add(make_pdf(JAVA), "Arjun_Nair_Backend.pdf")
     assert already is False
-    assert (data_root / "uploads" / "Arjun_Nair_Backend.pdf").is_file()
-    assert (data_root / "metadata" / "library.json").is_file()
-    assert (data_root / "indexes" / "embeddings.npz").is_file()
-    assert (data_root / "indexes" / "faiss_index.bin").is_file()
+    assert (storage_root / "resumes" / "Arjun_Nair_Backend.pdf").is_file()
+    assert (storage_root / "metadata" / "library.json").is_file()
+    assert (storage_root / "indexes" / "embeddings.npz").is_file()
+    assert (storage_root / "indexes" / "faiss_index.bin").is_file()
 
-    idx = faiss.read_index(str(data_root / "indexes" / "faiss_index.bin"))
+    idx = faiss.read_index(str(storage_root / "indexes" / "faiss_index.bin"))
     assert idx.ntotal == len(resume.chunks)
 
     # Restart simulation: fresh ResumeLibrary reads persisted index without re-encoding
@@ -52,16 +61,15 @@ def test_default_library_persists_uploads_metadata_embeddings_and_faiss(tmp_path
 
 
 def test_corrupted_faiss_index_recovers_from_embeddings_without_reembedding(tmp_path, monkeypatch):
-    data_root = tmp_path / "var_data"
-    cfg = Settings(DATA_DIR=data_root)
+    storage_root = tmp_path / "var_data"
+    cfg = Settings(STORAGE_DIR=storage_root)
     cfg.ensure_storage_dirs()
     monkeypatch.setattr("src.library.store.settings", cfg)
 
     lib = ResumeLibrary(model=FakeModel())
     resume, _ = lib.add(make_pdf(DATA), "Meera_Thomas.pdf")
 
-    # Corrupt faiss_index.bin on disk
-    faiss_path = data_root / "indexes" / "faiss_index.bin"
+    faiss_path = storage_root / "indexes" / "faiss_index.bin"
     faiss_path.write_bytes(b"corrupted-faiss-bytes")
 
     fresh_model = FakeModel()
@@ -73,17 +81,17 @@ def test_corrupted_faiss_index_recovers_from_embeddings_without_reembedding(tmp_
 
 
 def test_delete_removes_pdf_and_cleans_indexes(tmp_path, monkeypatch):
-    data_root = tmp_path / "var_data"
-    cfg = Settings(DATA_DIR=data_root)
+    storage_root = tmp_path / "var_data"
+    cfg = Settings(STORAGE_DIR=storage_root)
     cfg.ensure_storage_dirs()
     monkeypatch.setattr("src.library.store.settings", cfg)
 
     lib = ResumeLibrary(model=FakeModel())
     resume, _ = lib.add(make_pdf(JAVA), "Delete_Me.pdf")
-    assert (data_root / "uploads" / "Delete_Me.pdf").exists()
-    assert (data_root / "indexes" / "faiss_index.bin").exists()
+    assert (storage_root / "resumes" / "Delete_Me.pdf").exists()
+    assert (storage_root / "indexes" / "faiss_index.bin").exists()
 
     lib.delete(resume.resume_id)
-    assert not (data_root / "uploads" / "Delete_Me.pdf").exists()
-    assert not (data_root / "indexes" / "faiss_index.bin").exists()
+    assert not (storage_root / "resumes" / "Delete_Me.pdf").exists()
+    assert not (storage_root / "indexes" / "faiss_index.bin").exists()
     assert len(lib.resumes()) == 0

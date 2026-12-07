@@ -4,6 +4,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, File, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from api.errors import register_error_handlers
 from api.schemas import (
@@ -19,25 +20,41 @@ from configs.settings import settings
 from src.analysis.pdf_text import read_limited
 from src.analysis.service import AnalysisService
 from src.library.store import get_library
+from src.rag.embedding import get_embedding_model, get_model_status
 from src.schemas.errors import AppError, InvalidInputError
 from src.schemas.match import MatchResult
 from src.screening.service import ScreeningService
 from src.utils.logger import logger
 
+_warm_up_state = "pending"
+_warm_up_error: str | None = None
+_lifespan_started = False
+
 
 def _warm_up() -> None:
     """Load the embedding model and index the pool in the background, so the first request is fast."""
+    global _warm_up_state, _warm_up_error
+    _warm_up_state = "running"
+    _warm_up_error = None
     try:
+        get_embedding_model()
         get_library().sync()
-    except Exception as e:  # the API still starts; the error shows up on the first request
+        _warm_up_state = "ready"
+    except Exception as e:  # the API still starts; the error shows up on /ready or the first request
+        _warm_up_state = "failed"
+        _warm_up_error = str(e)
         logger.warning("Warm-up failed: %s", e)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    global _lifespan_started, _warm_up_state
+    _lifespan_started = True
     settings.ensure_storage_dirs()
     if settings.WARM_UP_ON_START:
         threading.Thread(target=_warm_up, daemon=True).start()
+    else:
+        _warm_up_state = "skipped"
     yield
 
 
@@ -48,10 +65,10 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins = settings.CORS_ORIGINS,
-    allow_credentials = False,
-    allow_methods = ["GET", "POST", "DELETE",],
-    allow_headers = ["*"],
+    allow_origins=settings.allowed_origins,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["Accept", "Authorization", "Content-Type", "X-Requested-With"],
 )
 
 register_error_handlers(app)
@@ -74,8 +91,50 @@ def root():
 
 @app.get("/health")
 def health_check():
+    """Lightweight liveness probe; never loads models or blocks on disk sync."""
     return {
         "status": "healthy"
+    }
+
+
+@app.get("/ready")
+def readiness_check():
+    """Readiness probe reporting storage writability and model initialization state."""
+    storage_ready = settings.is_storage_ready()
+    model_status = get_model_status()
+    model_init = "eager" if settings.WARM_UP_ON_START else "lazy"
+
+    if not storage_ready:
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "storage_ready": False,
+                "model_init": model_init,
+                "model_loaded": model_status["loaded"],
+                "warm_up_state": _warm_up_state,
+            },
+        )
+
+    if _lifespan_started and settings.WARM_UP_ON_START and _warm_up_state in ("pending", "running", "failed"):
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "not_ready",
+                "storage_ready": True,
+                "model_init": model_init,
+                "model_loaded": model_status["loaded"],
+                "warm_up_state": _warm_up_state,
+                "error": _warm_up_error,
+            },
+        )
+
+    return {
+        "status": "ready",
+        "storage_ready": True,
+        "model_init": model_init,
+        "model_loaded": model_status["loaded"],
+        "warm_up_state": _warm_up_state,
     }
 
 # ---------- Candidate Pool ----------

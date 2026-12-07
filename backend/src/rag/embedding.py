@@ -26,21 +26,46 @@ class EmbeddingModel:
 
 
 _shared = None
+_loading = False
+_load_error: str | None = None
 _lock = threading.Lock()
 
 
 def get_embedding_model():
     """Load the model on first use and return the same instance afterwards."""
-    global _shared
+    global _shared, _loading, _load_error
     if _shared is None:
         with _lock:
             if _shared is None:
-                _shared = EmbeddingModel()
+                _loading = True
+                try:
+                    _shared = EmbeddingModel()
+                    _load_error = None
+                except Exception as exc:
+                    _load_error = str(exc)
+                    raise
+                finally:
+                    _loading = False
     return _shared
+
+
+def is_embedding_model_loaded() -> bool:
+    return _shared is not None
+
+
+def get_model_status() -> dict:
+    return {
+        "loaded": _shared is not None,
+        "loading": _loading,
+        "error": _load_error,
+        "model_name": MODEL_NAME,
+        "cache_dir": str(settings.HF_CACHE_DIR),
+    }
 
 
 def set_embedding_model(model) -> None:
     """Tests and evaluation scripts can install their own model (anything with encode/count_tokens)."""
-    global _shared
+    global _shared, _load_error
     with _lock:
         _shared = model
+        _load_error = None

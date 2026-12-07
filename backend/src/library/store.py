@@ -1,11 +1,12 @@
-"""The candidate pool: every PDF in DATA_DIR/uploads (or RESUME_LIBRARY_DIR), indexed automatically.
+"""The candidate pool: every PDF in STORAGE_DIR/resumes (or RESUME_LIBRARY_DIR), indexed automatically.
 
 sync() runs before every screening (and at startup). It compares the folder with what is
 indexed, using file size + modification time and a SHA-256 of the content, and only
 re-reads and re-embeds new or changed PDFs; deleted files are dropped. Nothing has to be
 rebuilt by hand.
 
-Storage layout (under DATA_DIR by default, or an explicit storage_dir in tests):
+Storage layout (under STORAGE_DIR by default, or an explicit storage_dir in tests):
+    resumes/*.pdf             uploaded and pool candidate resume PDFs
     metadata/library.json     resumes (text, sections, status) and their chunks
     indexes/embeddings.npz    one float32 array of chunk embeddings per resume (no pickle)
     indexes/faiss_index.bin   FAISS IndexFlatL2 over all indexed chunk embeddings
@@ -91,7 +92,7 @@ class LibraryResume:
 
 class ResumeLibrary:
     def __init__(self, directory=None, storage_dir=None, model=None):
-        self.directory = Path(directory or settings.UPLOADS_DIR)
+        self.directory = Path(directory or settings.RESUMES_DIR)
         if storage_dir is not None:
             self.storage = Path(storage_dir)
             self.metadata_dir = self.storage

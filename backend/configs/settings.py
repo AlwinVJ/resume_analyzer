@@ -1,3 +1,4 @@
+import json
 import os
 from pathlib import Path
 
@@ -5,6 +6,39 @@ from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+
+def _parse_origin_list(value) -> list[str]:
+    if value is None:
+        return []
+    if isinstance(value, str):
+        raw = value.strip()
+        if not raw:
+            return []
+        if raw.startswith("["):
+            parsed = json.loads(raw)
+            if not isinstance(parsed, list):
+                raise ValueError("Origin list JSON must be an array of origin strings.")
+            items = [str(item) for item in parsed]
+        else:
+            items = raw.split(",")
+    elif isinstance(value, (list, tuple, set)):
+        items = [str(item) for item in value]
+    else:
+        raise ValueError("Origins must be a comma-separated string or list of strings.")
+
+    origins: list[str] = []
+    for item in items:
+        origin = item.strip().rstrip("/")
+        if not origin:
+            continue
+        if "*" in origin:
+            raise ValueError(f"Wildcard origin '{origin}' is not allowed in FRONTEND_ORIGINS.")
+        if not (origin.startswith("http://") or origin.startswith("https://")):
+            raise ValueError(f"Invalid origin '{origin}': must start with http:// or https://.")
+        if origin not in origins:
+            origins.append(origin)
+    return origins
 
 
 class Settings(BaseSettings):
@@ -19,10 +53,11 @@ class Settings(BaseSettings):
     SEMANTIC_WEIGHT: float = 0.7
     BM25_WEIGHT: float = 0.3
 
-    # --- Paths (centralized persistent storage; defaults to ./storage locally, /var/data in Docker/Render) ---
-    DATA_DIR: Path = PROJECT_ROOT / "storage"
-    STORAGE_DIR: Path | None = None
-    RESUME_LIBRARY_DIR: Path | None = None  # optional override; defaults to DATA_DIR/uploads
+    # --- Environment & centralized persistent storage ---
+    ENVIRONMENT: str = "development"
+    STORAGE_DIR: Path = PROJECT_ROOT / "storage"
+    RESUME_LIBRARY_DIR: Path | None = None  # optional override; defaults to STORAGE_DIR/resumes
+    REQUIRE_PERSISTENT_STORAGE: bool = False
 
     # --- LLM (Groq, OpenAI-compatible API) ---
     # The key is a SecretStr so it never shows up when settings are printed or logged.
@@ -39,7 +74,13 @@ class Settings(BaseSettings):
     LLM_MAX_PACE_WAIT_S: float = 60   # max wait for the tokens-per-minute budget before sending
 
     # --- API ---
-    CORS_ORIGINS: list[str] = ["http://localhost:3000", "http://127.0.0.1:3000"]
+    FRONTEND_ORIGINS: list[str] | str = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ]
+    CORS_ORIGINS: list[str] | str | None = None  # deprecated alias; prefer FRONTEND_ORIGINS
     MAX_UPLOAD_MB: int = 10
     MAX_PAGES: int = 10
     MIN_JD_CHARS: int = 50
@@ -66,41 +107,78 @@ class Settings(BaseSettings):
     SEMANTIC_SIM_FLOOR: float = 0.25
     SEMANTIC_SIM_CEILING: float = 0.75
 
-    @field_validator("DATA_DIR", mode="before")
+    @field_validator("STORAGE_DIR", mode="before")
     @classmethod
-    def _resolve_data_dir(cls, value):
-        if value is None or (isinstance(value, str) and not value.strip()):
+    def _resolve_storage_dir(cls, value):
+        raw = value
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            raw = os.getenv("DATA_DIR", "").strip() or None
+        if raw is None:
             return PROJECT_ROOT / "storage"
-        path = Path(value).expanduser()
+        path = Path(str(raw)).expanduser()
         return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
 
-    @field_validator("STORAGE_DIR", "RESUME_LIBRARY_DIR", mode="before")
+    @field_validator("RESUME_LIBRARY_DIR", mode="before")
     @classmethod
     def _resolve_optional_dir(cls, value):
         if value is None or (isinstance(value, str) and not value.strip()):
             return None
-        path = Path(value).expanduser()
+        path = Path(str(value)).expanduser()
         return path if path.is_absolute() else (PROJECT_ROOT / path).resolve()
+
+    @field_validator("FRONTEND_ORIGINS", mode="before")
+    @classmethod
+    def _validate_frontend_origins(cls, value):
+        return _parse_origin_list(value)
+
+    @field_validator("CORS_ORIGINS", mode="before")
+    @classmethod
+    def _validate_cors_origins(cls, value):
+        if value is None:
+            return None
+        return _parse_origin_list(value)
+
+    @property
+    def is_production(self) -> bool:
+        return self.ENVIRONMENT.strip().lower() == "production" or os.getenv("RENDER", "").strip().lower() == "true"
+
+    @property
+    def allowed_origins(self) -> list[str]:
+        if self.CORS_ORIGINS:
+            merged = list(self.FRONTEND_ORIGINS) if isinstance(self.FRONTEND_ORIGINS, list) else []
+            for origin in self.CORS_ORIGINS:
+                if origin not in merged:
+                    merged.append(origin)
+            return merged
+        return list(self.FRONTEND_ORIGINS) if isinstance(self.FRONTEND_ORIGINS, list) else []
+
+    @property
+    def DATA_DIR(self) -> Path:
+        return self.STORAGE_DIR
 
     @property
     def effective_storage_dir(self) -> Path:
-        return self.STORAGE_DIR or self.DATA_DIR
+        return self.STORAGE_DIR
+
+    @property
+    def RESUMES_DIR(self) -> Path:
+        return self.RESUME_LIBRARY_DIR or (self.STORAGE_DIR / "resumes")
 
     @property
     def UPLOADS_DIR(self) -> Path:
-        return self.RESUME_LIBRARY_DIR or (self.DATA_DIR / "uploads")
+        return self.RESUMES_DIR
 
     @property
     def INDEXES_DIR(self) -> Path:
-        return (self.STORAGE_DIR / "indexes") if self.STORAGE_DIR else (self.DATA_DIR / "indexes")
+        return self.STORAGE_DIR / "indexes"
 
     @property
     def METADATA_DIR(self) -> Path:
-        return (self.STORAGE_DIR / "metadata") if self.STORAGE_DIR else (self.DATA_DIR / "metadata")
+        return self.STORAGE_DIR / "metadata"
 
     @property
     def CACHE_DIR(self) -> Path:
-        return self.DATA_DIR / "cache"
+        return self.STORAGE_DIR / "cache"
 
     @property
     def HF_CACHE_DIR(self) -> Path:
@@ -121,11 +199,37 @@ class Settings(BaseSettings):
     def EMBEDDINGS_PATH(self) -> Path:
         return self.INDEXES_DIR / "embeddings.npz"
 
+    def is_storage_ready(self) -> bool:
+        required_dirs = (
+            self.STORAGE_DIR,
+            self.RESUMES_DIR,
+            self.INDEXES_DIR,
+            self.METADATA_DIR,
+            self.CACHE_DIR,
+            self.HF_CACHE_DIR,
+        )
+        if not all(d.is_dir() for d in required_dirs):
+            return False
+        probe = self.STORAGE_DIR / ".storage_readiness_check"
+        try:
+            probe.write_text("ok", encoding="utf-8")
+            probe.unlink(missing_ok=True)
+            return True
+        except OSError:
+            return False
+
     def ensure_storage_dirs(self) -> None:
         """Create required persistent storage directories and verify write access."""
+        if (self.is_production or self.REQUIRE_PERSISTENT_STORAGE) and not (
+            os.getenv("STORAGE_DIR", "").strip() or os.getenv("DATA_DIR", "").strip()
+        ):
+            raise RuntimeError(
+                "STORAGE_DIR must be explicitly set to a persistent mount path (e.g. /var/data) in production."
+            )
+
         required_dirs = (
-            self.DATA_DIR,
-            self.UPLOADS_DIR,
+            self.STORAGE_DIR,
+            self.RESUMES_DIR,
             self.INDEXES_DIR,
             self.METADATA_DIR,
             self.CACHE_DIR,
@@ -137,12 +241,12 @@ class Settings(BaseSettings):
             except OSError as exc:
                 raise RuntimeError(f"Failed to initialize storage directory '{directory}': {exc}") from exc
 
-        probe = self.DATA_DIR / ".storage_write_check"
+        probe = self.STORAGE_DIR / ".storage_write_check"
         try:
             probe.write_text("ok", encoding="utf-8")
             probe.unlink(missing_ok=True)
         except OSError as exc:
-            raise RuntimeError(f"Storage directory '{self.DATA_DIR}' is not writable: {exc}") from exc
+            raise RuntimeError(f"Storage directory '{self.STORAGE_DIR}' is not writable: {exc}") from exc
 
         os.environ.setdefault("HF_HOME", str(self.HF_CACHE_DIR))
 
