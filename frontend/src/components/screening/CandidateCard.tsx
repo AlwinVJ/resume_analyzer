@@ -29,18 +29,18 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
         <div className="flex items-start justify-between gap-3 mb-3">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center font-bold text-xs text-slate-700">
-              {candidate.candidate_name.charAt(0)}
+              {(candidate.candidate_name || '?').charAt(0)}
             </div>
             <div>
               <h4 className="font-semibold text-slate-900 text-sm leading-snug">
-                {candidate.candidate_name}
+                {candidate.candidate_name || candidate.file_name}
               </h4>
               <p className="text-[11px] font-mono text-slate-400 truncate max-w-[160px]">
                 {candidate.file_name}
               </p>
             </div>
           </div>
-          <StatusBadge verdict={candidate.verdict} size="sm" />
+          {candidate.verdict && <StatusBadge verdict={candidate.verdict} size="sm" />}
         </div>
 
         {/* Score & Key Highlights */}
@@ -50,15 +50,15 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
               Match Rating
             </span>
             <span className="text-2xl font-bold font-mono text-slate-900">
-              {candidate.score}%
+              {candidate.score ?? 0}%
             </span>
           </div>
           <div className="text-right text-xs">
             <span className="text-emerald-700 font-medium block">
-              {candidate.matched_skills.length} matched
+              {(candidate.matched_skills || []).length} matched
             </span>
             <span className="text-slate-400 block text-[11px]">
-              {candidate.missing_skills.length} gaps
+              {(candidate.missing_skills || []).length} gaps
             </span>
           </div>
         </div>

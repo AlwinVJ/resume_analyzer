@@ -48,10 +48,10 @@ It is structured to support manual backend implementation and integration, clear
 | Endpoint | Method | Frontend State | Backend State | Reference in Audit |
 | :--- | :--- | :--- | :--- | :--- |
 | `/` | `GET` | ✅ Fully Integrated | ✅ Implemented | `api/main.py` |
-| `/screen` | `POST` | ✅ Fully Integrated (with backward compat) | 🟡 Basic implemented; needs top-N & rich fields | §2.1, §15 (P1-05, P2-02) |
-| `/analyze` | `POST` | ✅ Ready for Integration | ❌ Proposed (needs implementation) | §15 (P1-07, P2-02), §16.1 |
-| `/resumes` | `POST` | ✅ Ready for Integration | ❌ Proposed (needs implementation) | §15 (P2-01), §16.1 |
-| `/resumes/{id}` | `GET` | ✅ Ready for Integration | ❌ Proposed (needs implementation) | §15 (P2-01) |
+| `/screen` | `POST` | 🟡 Needs the relevance display (§3.2) | ✅ Every pool resume ranked; relevance + evidence | RAG review |
+| `/analyze` | `POST` | ✅ Integrated | ✅ Multipart upload, or JSON `resume_id` | §15 (P1-07, P2-02), §16.1 |
+| `/resumes` | `GET/POST` | 🟡 Types need updating (§3.4) | ✅ List and upload (pool) | §15 (P2-01), §16.1 |
+| `/resumes/{id}` | `GET/DELETE` | 🟡 Types need updating (§3.4) | ✅ Detail and delete | §15 (P2-01) |
 | `/history` | `GET/POST`| ✅ Local fallback active | ❌ Proposed (needs SQLite DB) | §15 (P2-03) |
 
 ---
@@ -77,63 +77,61 @@ No payload required.
 
 ---
 
-### 3.2. Bulk Candidate Screening (`/screen`)
+### 3.2. Candidate Pool Screening (`/screen`)
 
-- **Endpoint**: `/screen`
-- **Method**: `POST`
-- **Backend Status**: **PARTIALLY IMPLEMENTED**
-  - Current implementation in `api/main.py` accepts `ScreeningRequest(job_description=str)` and returns `ScreeningResponse(candidates=[{"candidate": str, "score": float}])`.
-  - Frontend supports both the **existing raw format** and the **proposed rich schema**.
+- **Endpoint**: `/screen` · **Method**: `POST` · **Backend Status**: **IMPLEMENTED**
+- Every readable resume in the pool (`data/resumes/`, plus uploads via `POST /resumes`) is ranked; nothing is cut off by a shortlist.
 
 #### Request Payload
 ```json
-{
-  "job_description": "Senior Machine Learning Engineer with NLP, PyTorch, FAISS vector search, and FastAPI experience.",
-  "top_n": 10
-}
+{ "job_description": "Frontend Engineer with React, TypeScript and Next.js…", "top_n": 10 }
 ```
+- `job_description`: 50–20,000 characters, and must contain searchable words.
+- `top_n`: 1–100, default 10. It limits how many candidates are returned, not how many are ranked.
 
-#### Field Constraints
-- `job_description`: string, minimum 50 characters, maximum 20,000 characters.
-- `top_n`: integer, optional (default `10`), bounds: 1 to 50.
-
-#### Enhanced Response Structure (Proposed Contract)
+#### Response
 ```json
 {
-  "job_title": "Senior Machine Learning Engineer",
-  "total_candidates": 5,
-  "processed_at": "2026-11-18T20:30:00Z",
+  "job_title": "Frontend Engineer",
+  "total_candidates": 30,
+  "returned": 10,
+  "skill_source": "ai",
+  "jd_skills": ["react", "typescript", "next.js", "jest", "cypress"],
+  "warnings": [],
   "candidates": [
     {
-      "resume_id": "cand-1-Alex_Mercer",
-      "file_name": "Alex_Mercer_ML_Backend_Resume.pdf",
-      "candidate_name": "Alex Mercer",
-      "score": 85.0,
-      "verdict": "Strong Match",
-      "matched_skills": ["Python", "PyTorch", "Transformers", "NLP", "FAISS", "FastAPI"],
-      "missing_skills": ["Kubernetes", "AWS SageMaker"],
-      "experience_years": 5,
-      "experience_compatibility": "High",
-      "education_compatibility": "Satisfied"
+      "rank": 1,
+      "resume_id": "3f9a0c1b2d4e5f60",
+      "candidate": "Jordan_Lee_Frontend_Resume.pdf",
+      "file_name": "Jordan_Lee_Frontend_Resume.pdf",
+      "candidate_name": "Jordan Lee",
+      "score": 93,
+      "relevance": 93,
+      "score_type": "relevance",
+      "semantic_similarity": 0.94,
+      "skill_coverage": 0.92,
+      "matched_skills": ["react", "typescript", "jest"],
+      "missing_skills": ["cypress"],
+      "missing_required_skills": ["cypress"],
+      "evidence": [
+        { "section": "technical_skills", "text": "Languages: JavaScript (ES6+), TypeScript…", "matched_terms": ["typescript"] }
+      ]
     }
   ]
 }
 ```
 
-#### Backward-Compatibility Handler in Frontend
-If the backend returns the current minimal schema:
-```json
-{
-  "candidates": [
-    { "candidate": "Alex_Mercer_ML_Backend_Resume.pdf", "score": 0.85 }
-  ]
-}
-```
-The frontend's `screeningApi.ts` automatically extracts candidate names, normalizes float scores (0.0–1.0) into percentages (0–100), and infers initial verdicts.
+#### How the frontend must display it
+- **Keep the backend order** (`rank`). Do not re-sort by default.
+- Show `relevance` as **"Relevance"** (a pre-screen value 0–100), never as the match score.
+- **No verdict** (Strong/Moderate/Weak) for pool rows: verdicts only come from `/analyze`.
+- Offer **"Run full analysis"** per candidate: `POST /analyze` with `{ "resume_id", "job_description" }`.
+- `score` duplicates `relevance` (0–100) for older clients; do not divide or rescale it.
+- Show `warnings` (e.g. unreadable files in the pool, keyword fallback when Groq is unavailable).
 
 #### Error Responses
-- `422 Unprocessable Entity`: Empty or missing `job_description`.
-- `503 Service Unavailable`: FAISS index not built (`storage/faiss_index.bin` missing).
+- `422 INVALID_INPUT`: job description too short/long or without searchable content; `top_n` out of range.
+- An empty pool returns `200` with `candidates: []` and a warning.
 
 ---
 
@@ -230,29 +228,24 @@ The frontend's `screeningApi.ts` automatically extracts candidate names, normali
 
 ---
 
-### 3.4. Resume Upload and Parsing (`/resumes`)
+### 3.4. Candidate Pool Management (`/resumes`)
 
-- **Endpoint**: `/resumes`
-- **Method**: `POST`
-- **Backend Status**: **PROPOSED (Task P2-01)**
-- **Content-Type**: `multipart/form-data`
+- **Backend Status**: **IMPLEMENTED**. Same PDF checks as `/analyze` (PDF only, 10 MB, 10 pages, readable text).
 
-#### Request Payload
-- `file`: binary PDF stream (e.g., `Alex_Mercer_Resume.pdf`).
+| Method | Path | Body | Response |
+|---|---|---|---|
+| `GET` | `/resumes` | — | `{ "total": 30, "resumes": [ResumeSummary] }` (includes unreadable files with `status: "error"` and `error`) |
+| `GET` | `/resumes/{resume_id}` | — | `ResumeSummary` + `section_text: { section: text }` |
+| `POST` | `/resumes` | multipart `file` | `{ "resume": ResumeSummary, "already_in_pool": false }` (same content uploaded twice → `true`) |
+| `DELETE` | `/resumes/{resume_id}` | — | `{ "deleted": "<id>" }`; `404 NOT_FOUND` if unknown |
+| `POST` | `/resumes/reindex` | — | `{ "added", "updated", "removed", "errors" }` (normally not needed) |
 
-#### Validation Rules (from Technical Audit §15 P2-01)
-- MIME / Magic bytes: `%PDF-` verification.
-- Maximum size: 10 MB (`MAX_UPLOAD_MB`).
-- Maximum page count: 10 pages (`MAX_PAGES`).
-
-#### Expected Response (`201 Created`)
 ```json
-{
-  "resume_id": "res-9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
-  "file_name": "Alex_Mercer_Resume.pdf",
-  "file_size": 245812,
-  "parse_warnings": [],
-  "uploaded_at": "2026-11-18T20:30:00Z"
+ResumeSummary = {
+  "resume_id": "3f9a0c1b2d4e5f60", "file_name": "Jordan_Lee_Frontend_Resume.pdf",
+  "candidate_name": "Jordan Lee", "status": "ok", "error": null,
+  "pages": 1, "file_size": 15045, "uploaded_at": "2026-12-04T12:15:10+00:00",
+  "chunks": 6, "sections": ["professional_summary", "technical_skills", "experience", "education"]
 }
 ```
 

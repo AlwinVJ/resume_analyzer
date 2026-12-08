@@ -193,7 +193,8 @@ export const AnalyzeView: React.FC = () => {
               Analyzing Resume Against Job Requirements...
             </h3>
             <p className="text-xs text-slate-500 mt-1 max-w-sm leading-relaxed">
-              Extracting candidate information, matching skill requirements, and calculating overall compatibility. This may take a moment.
+              Extracting candidate information, matching skill requirements, and calculating overall compatibility.
+              First request after inactivity may take 30–60s while the backend wakes up and initializes AI models.
             </p>
             <ElapsedTime fileName={resumeFile?.name} />
           </div>

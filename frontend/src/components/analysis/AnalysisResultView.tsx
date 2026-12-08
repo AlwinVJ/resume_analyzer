@@ -63,7 +63,9 @@ export const AnalysisResultView: React.FC<AnalysisResultViewProps> = ({
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-3 text-xs text-slate-500 mt-1">
-              {result.job_title && !result.job_title.toLowerCase().startsWith('screening eval') && (
+              {typeof result.job_title === 'string' &&
+                result.job_title &&
+                !result.job_title.toLowerCase().startsWith('screening eval') && (
                 <span className="flex items-center gap-1 font-medium text-slate-700">
                   <Briefcase className="w-3.5 h-3.5 text-slate-400" />
                   {result.job_title}
@@ -164,11 +166,11 @@ export const AnalysisResultView: React.FC<AnalysisResultViewProps> = ({
             summary={result.summary}
             breakdown={result.breakdown}
             breakdownMax={result.breakdown_max}
-            insights={result.insights}
+            insights={result.insights || []}
           />
 
           {/* Skill Coverage Analysis */}
-          <SkillAnalysisCard skillGap={result.skill_gap} />
+          {result.skill_gap && <SkillAnalysisCard skillGap={result.skill_gap} />}
         </>
       )}
 
@@ -183,7 +185,7 @@ export const AnalysisResultView: React.FC<AnalysisResultViewProps> = ({
 
       {(activeTab === 'all' || activeTab === 'evidence') && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <EvidenceViewerCard evidence={result.evidence} />
+          <EvidenceViewerCard evidence={result.evidence || []} />
           <RecommendationsCard recommendations={result.recommendations || []} />
         </div>
       )}

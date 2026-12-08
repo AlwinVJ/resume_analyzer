@@ -119,15 +119,30 @@ export const HistorySessionView: React.FC = () => {
 
           {/* Score & Verdict Banner */}
           <div className="flex items-center gap-4 bg-slate-50/80 p-4 rounded-xl border border-slate-100 shrink-0 self-start lg:self-center">
-            <StatusBadge verdict={selectedHistorySession.verdict} size="md" />
-            <div className="flex flex-col items-end">
-              <span className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
-                {selectedHistorySession.score}%
-              </span>
-              <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
-                {isBulk ? 'Average score' : 'Match score'}
-              </span>
-            </div>
+            {selectedHistorySession.score_type === 'relevance' ? (
+              <div className="flex flex-col items-end">
+                <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900">
+                  Top relevance {typeof selectedHistorySession.score === 'number' ? selectedHistorySession.score : '—'}
+                </span>
+                <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                  Candidate Pool
+                </span>
+              </div>
+            ) : (
+              <>
+                {selectedHistorySession.verdict && (
+                  <StatusBadge verdict={selectedHistorySession.verdict} size="md" />
+                )}
+                <div className="flex flex-col items-end">
+                  <span className="text-2xl sm:text-3xl font-bold font-mono text-slate-900">
+                    {typeof selectedHistorySession.score === 'number' ? `${selectedHistorySession.score}%` : '—'}
+                  </span>
+                  <span className="text-[10px] text-slate-400 uppercase tracking-wider font-semibold">
+                    {isBulk ? 'Average score' : 'Match score'}
+                  </span>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -233,10 +248,12 @@ export const HistorySessionView: React.FC = () => {
                   </div>
                   <div className="text-[10px] text-slate-400 uppercase font-semibold">Match score</div>
                 </div>
-                <StatusBadge
-                  verdict={selectedHistorySession.result.verdict || selectedHistorySession.verdict}
-                  size="md"
-                />
+                {(selectedHistorySession.result.verdict || selectedHistorySession.verdict) && (
+                  <StatusBadge
+                    verdict={selectedHistorySession.result.verdict || selectedHistorySession.verdict}
+                    size="md"
+                  />
+                )}
               </div>
             </div>
 

@@ -1,38 +1,39 @@
 import { apiClient } from './client';
-import { ResumeProfile } from '../../types';
-
-export interface UploadResumeResponse {
-  resume_id: string;
-  file_name: string;
-  parse_warnings?: string[];
-  profile?: ResumeProfile;
-}
+import { PoolResponse, PoolUploadResponse, ResumeProfile } from '../../types';
 
 export const resumeApi = {
   /**
-   * Upload a single resume PDF
+   * Add a PDF resume to the persistent candidate pool (indexed immediately).
    * Endpoint: POST /resumes
    */
-  async uploadResume(file: File): Promise<UploadResumeResponse> {
+  async uploadResume(file: File): Promise<PoolUploadResponse> {
     const formData = new FormData();
     formData.append('file', file);
 
-    return apiClient.post<UploadResumeResponse>('/resumes', formData);
+    return apiClient.post<PoolUploadResponse>('/resumes', formData);
   },
 
   /**
-   * Fetch a parsed resume profile by ID
-   * Endpoint: GET /resumes/{resume_id} (Proposed backend endpoint)
+   * List all resumes stored in the candidate pool.
+   * Endpoint: GET /resumes
+   */
+  async listResumes(): Promise<PoolResponse> {
+    return apiClient.get<PoolResponse>('/resumes');
+  },
+
+  /**
+   * Remove a resume from the candidate pool (deletes stored file & index entry).
+   * Endpoint: DELETE /resumes/{resume_id}
+   */
+  async deleteResume(resumeId: string): Promise<{ deleted: string }> {
+    return apiClient.delete<{ deleted: string }>(`/resumes/${encodeURIComponent(resumeId)}`);
+  },
+
+  /**
+   * Fetch a parsed resume profile by ID.
+   * Endpoint: GET /resumes/{resume_id}
    */
   async getResume(resumeId: string): Promise<ResumeProfile> {
-    return apiClient.get<ResumeProfile>(`/resumes/${resumeId}`);
-  },
-
-  /**
-   * List all indexed resumes
-   * Endpoint: GET /resumes (Proposed backend endpoint)
-   */
-  async listResumes(): Promise<ResumeProfile[]> {
-    return apiClient.get<ResumeProfile[]>('/resumes');
+    return apiClient.get<ResumeProfile>(`/resumes/${encodeURIComponent(resumeId)}`);
   },
 };

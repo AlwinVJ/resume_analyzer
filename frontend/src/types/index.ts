@@ -143,7 +143,9 @@ export interface CandidateScreeningResult {
   file_name: string;
   candidate_name: string;
   score: number; // 0 to 100
-  verdict: MatchVerdict;
+  score_type?: 'match' | 'relevance';
+  relevance?: number;
+  verdict?: MatchVerdict;
   matched_skills: string[];
   missing_skills: string[];
   experience_years?: number | null;
@@ -166,7 +168,8 @@ export interface AnalysisHistoryItem {
   file_name: string;
   job_title: string;
   score: number;
-  verdict: MatchVerdict;
+  score_type?: 'match' | 'relevance';
+  verdict?: MatchVerdict;
   date: string;
   type: 'single' | 'bulk';
   result?: MatchResult;
@@ -181,6 +184,30 @@ export interface ApiError {
   status?: number;
   error_code?: string;
   details?: unknown;
+}
+
+// Candidate Pool API contracts (/resumes)
+export interface PoolResumeSummary {
+  resume_id: string;
+  file_name: string;
+  candidate_name: string;
+  status: 'ok' | 'error' | 'duplicate' | string;
+  error?: string | null;
+  pages: number;
+  file_size: number;
+  uploaded_at: string;
+  chunks: number;
+  sections: string[];
+}
+
+export interface PoolResponse {
+  total: number;
+  resumes: PoolResumeSummary[];
+}
+
+export interface PoolUploadResponse {
+  resume: PoolResumeSummary;
+  already_in_pool: boolean;
 }
 
 // Dashboard statistics
