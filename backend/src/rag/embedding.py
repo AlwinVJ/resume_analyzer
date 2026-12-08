@@ -12,7 +12,19 @@ class EmbeddingModel:
     def __init__(self):
         settings.HF_CACHE_DIR.mkdir(parents=True, exist_ok=True)
         os.environ.setdefault("HF_HOME", str(settings.HF_CACHE_DIR))
+        os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+
+        import torch
+
+        try:
+            torch.set_num_threads(1)
+            torch.set_num_interop_threads(1)
+        except RuntimeError:
+            pass
+        self._torch = torch
+
         from sentence_transformers import SentenceTransformer
+
         logger.info("Loading embedding model %s", MODEL_NAME)
         try:
             self.model = SentenceTransformer(
@@ -28,7 +40,16 @@ class EmbeddingModel:
         self.max_tokens = int(getattr(self.model, "max_seq_length", 256) or 256)
 
     def encode(self, texts):
-        embeddings = self.model.encode(list(texts), normalize_embeddings=True, show_progress_bar=False)
+        items = list(texts)
+        if not items:
+            return np.zeros((0, 384), dtype="float32")
+        with self._torch.inference_mode():
+            embeddings = self.model.encode(
+                items,
+                batch_size=16,
+                normalize_embeddings=True,
+                show_progress_bar=False,
+            )
         return np.asarray(embeddings, dtype="float32")
 
     def count_tokens(self, text: str) -> int:

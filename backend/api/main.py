@@ -1,3 +1,4 @@
+import gc
 import threading
 from contextlib import asynccontextmanager
 
@@ -21,7 +22,7 @@ from src.analysis.pdf_text import read_limited
 from src.analysis.service import AnalysisService
 from src.library.store import get_library
 from src.rag.embedding import get_embedding_model, get_model_status
-from src.schemas.errors import AppError, InvalidInputError
+from src.schemas.errors import AppError, InvalidInputError, ServerBusyError
 from src.schemas.match import MatchResult
 from src.screening.service import ScreeningService
 from src.utils.logger import logger
@@ -29,6 +30,22 @@ from src.utils.logger import logger
 _warm_up_state = "pending"
 _warm_up_error: str | None = None
 _lifespan_started = False
+_inference_semaphore = threading.BoundedSemaphore(max(1, settings.MAX_CONCURRENT_INFERENCE))
+
+
+def _run_with_inference_guard(fn, *args, **kwargs):
+    """Serialize heavy PDF/ML work to stay safely within the 512 MB Render Free memory limit."""
+    acquired = _inference_semaphore.acquire(timeout=settings.INFERENCE_ACQUIRE_TIMEOUT_S)
+    if not acquired:
+        raise ServerBusyError(
+            "The server is currently busy processing another resume. Please retry in a few seconds.",
+            retry_after=5,
+        )
+    try:
+        return fn(*args, **kwargs)
+    finally:
+        _inference_semaphore.release()
+        gc.collect()
 
 
 def _warm_up() -> None:
@@ -131,6 +148,7 @@ def readiness_check():
 
     return {
         "status": "ready",
+        "storage_backend": settings.STORAGE_BACKEND,
         "storage_ready": True,
         "model_init": model_init,
         "model_loaded": model_status["loaded"],
@@ -143,7 +161,7 @@ def readiness_check():
 def screen_candidates(request: ScreeningRequest):
     """Rank every resume in the pool against a job description (pre-screen relevance)."""
     try:
-        return screening_service.screen(request.job_description, request.top_n)
+        return _run_with_inference_guard(screening_service.screen, request.job_description, request.top_n)
     except AppError:
         raise
     except Exception as e:
@@ -153,14 +171,14 @@ def screen_candidates(request: ScreeningRequest):
 @app.get("/resumes", response_model=PoolResponse)
 def list_resumes():
     library = get_library()
-    library.sync()
+    _run_with_inference_guard(library.sync)
     resumes = [ResumeSummary(**r.summary()) for r in library.resumes(include_errors=True)]
     return PoolResponse(total=sum(r.status == "ok" for r in resumes), resumes=resumes)
 
 
 @app.get("/resumes/{resume_id}", response_model=ResumeDetail)
 def get_resume(resume_id: str):
-    resume = get_library().get(resume_id)
+    resume = _run_with_inference_guard(get_library().get, resume_id)
     return ResumeDetail(**resume.summary(), section_text=resume.sections)
 
 
@@ -170,7 +188,7 @@ def upload_resume(file: UploadFile | None = File(None)):
     if file is None:
         raise InvalidInputError("Upload a resume as a PDF file (form field 'file').")
     try:
-        resume, existed = get_library().add(read_limited(file.file), file.filename)
+        resume, existed = _run_with_inference_guard(get_library().add, read_limited(file.file), file.filename)
         return UploadResumeResponse(resume=ResumeSummary(**resume.summary()), already_in_pool=existed)
     except AppError:
         raise
@@ -180,14 +198,14 @@ def upload_resume(file: UploadFile | None = File(None)):
 
 @app.delete("/resumes/{resume_id}")
 def delete_resume(resume_id: str):
-    get_library().delete(resume_id)
+    _run_with_inference_guard(get_library().delete, resume_id)
     return {"deleted": resume_id}
 
 
 @app.post("/resumes/reindex", response_model=ReindexResponse)
 def reindex_resumes():
     """Re-read and re-embed every PDF in the pool (normally not needed: indexing is automatic)."""
-    return ReindexResponse(**get_library().rebuild())
+    return ReindexResponse(**_run_with_inference_guard(get_library().rebuild))
 
 
 # ---------- Detailed analysis ----------
@@ -229,7 +247,7 @@ async def analyze_resume(request: Request):
                 raise InvalidInputError("Upload a resume as a PDF file (form field 'file').")
             data = await run_in_threadpool(read_limited, file.file)
             file_name = file.filename
-        return await run_in_threadpool(analysis_service.analyze, data, file_name, job_description)
+        return await run_in_threadpool(_run_with_inference_guard, analysis_service.analyze, data, file_name, job_description)
     except AppError:
         raise
     except Exception as e:

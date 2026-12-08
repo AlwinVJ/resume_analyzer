@@ -63,3 +63,12 @@ class ModelUnavailableError(AppError):
 class IndexNotReadyError(AppError):
     http_status = 503
     error_code = "INDEX_NOT_READY"
+
+
+class ServerBusyError(AppError):
+    http_status = 503
+    error_code = "SERVER_BUSY"
+
+    def __init__(self, message: str, retry_after: int = 5):
+        super().__init__(message)
+        self.retry_after = retry_after

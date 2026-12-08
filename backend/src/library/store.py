@@ -1,26 +1,28 @@
-"""The candidate pool: every PDF in STORAGE_DIR/resumes (or RESUME_LIBRARY_DIR), indexed automatically.
+"""The candidate pool: every PDF in configured storage, indexed automatically.
 
-sync() runs before every screening (and at startup). It compares the folder with what is
-indexed, using file size + modification time and a SHA-256 of the content, and only
+sync() runs before every screening (and on upload/listing). It compares stored PDFs with what
+is indexed, using file size + modification time and a SHA-256 of the content, and only
 re-reads and re-embeds new or changed PDFs; deleted files are dropped. Nothing has to be
 rebuilt by hand.
 
-Storage layout (under STORAGE_DIR by default, or an explicit storage_dir in tests):
+Storage layout (local STORAGE_DIR or S3-compatible bucket prefix):
     resumes/*.pdf             uploaded and pool candidate resume PDFs
     metadata/library.json     resumes (text, sections, status) and their chunks
     indexes/embeddings.npz    one float32 array of chunk embeddings per resume (no pickle)
     indexes/faiss_index.bin   FAISS IndexFlatL2 over all indexed chunk embeddings
 If the embedding model or chunk size changes, everything is re-embedded once.
 """
+import gc
 import hashlib
+import io
 import json
-import os
 import re
 import threading
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+import faiss
 import numpy as np
 
 from configs.settings import settings
@@ -28,7 +30,8 @@ from src.analysis.pdf_text import extract_pdf_text
 from src.parsers.resume_parser import ResumeParser
 from src.rag.chunking import split_text
 from src.rag.schemas import Chunk
-from src.schemas.errors import AppError, NotFoundError
+from src.schemas.errors import AppError, InvalidInputError, NotFoundError
+from src.storage.provider import LocalStorageProvider, StorageProvider, StoredObjectInfo, create_storage_provider
 from src.utils.logger import logger
 
 FORMAT_VERSION = 1
@@ -91,34 +94,36 @@ class LibraryResume:
 
 
 class ResumeLibrary:
-    def __init__(self, directory=None, storage_dir=None, model=None):
-        self.directory = Path(directory or settings.RESUMES_DIR)
-        if storage_dir is not None:
-            self.storage = Path(storage_dir)
+    def __init__(self, directory=None, storage_dir=None, model=None, storage_provider: StorageProvider | None = None):
+        if storage_provider is not None:
+            self.provider = storage_provider
+            self.directory = Path(directory or settings.RESUMES_DIR)
+            self.storage = Path(storage_dir or settings.effective_storage_dir)
             self.metadata_dir = self.storage
             self.index_dir = self.storage
+        elif directory is not None or storage_dir is not None:
+            self.directory = Path(directory or settings.RESUMES_DIR)
+            self.storage = Path(storage_dir or settings.effective_storage_dir)
+            self.metadata_dir = self.storage if storage_dir is not None else Path(settings.METADATA_DIR)
+            self.index_dir = self.storage if storage_dir is not None else Path(settings.INDEXES_DIR)
+            self.provider = LocalStorageProvider(
+                resumes_dir=self.directory,
+                metadata_dir=self.metadata_dir,
+                index_dir=self.index_dir,
+            )
         else:
+            self.directory = Path(settings.RESUMES_DIR)
             self.storage = Path(settings.effective_storage_dir)
             self.metadata_dir = Path(settings.METADATA_DIR)
             self.index_dir = Path(settings.INDEXES_DIR)
+            self.provider = create_storage_provider(settings)
+
         self._model = model
         self._lock = threading.RLock()
         self._resumes: dict[str, LibraryResume] = {}      # by file name
         self._vectors: dict[str, np.ndarray] = {}          # by resume_id
         self._faiss_index = None
         self._loaded = False
-
-    @property
-    def _meta_path(self) -> Path:
-        return self.metadata_dir / "library.json"
-
-    @property
-    def _vec_path(self) -> Path:
-        return self.index_dir / "embeddings.npz"
-
-    @property
-    def _faiss_path(self) -> Path:
-        return self.index_dir / "faiss_index.bin"
 
     # ---------- model ----------
     @property
@@ -155,15 +160,17 @@ class ResumeLibrary:
         if self._loaded:
             return
         self._loaded = True
-        if not self._meta_path.exists():
+        raw_meta = self.provider.read_metadata()
+        if not raw_meta:
             return
         try:
-            meta = json.loads(self._meta_path.read_text(encoding="utf-8"))
+            meta = json.loads(raw_meta.decode("utf-8"))
             if meta.get("signature") != self._signature():
                 logger.info("Embedding model or chunk size changed; the pool will be re-indexed")
                 return
-            if self._vec_path.exists():
-                with np.load(self._vec_path, allow_pickle=False) as vec_file:
+            raw_vec = self.provider.read_embeddings()
+            if raw_vec:
+                with np.load(io.BytesIO(raw_vec), allow_pickle=False) as vec_file:
                     vectors = {k: np.asarray(vec_file[k], dtype="float32") for k in vec_file.files}
             else:
                 vectors = {}
@@ -189,29 +196,25 @@ class ResumeLibrary:
         if expected_ntotal == 0:
             self._faiss_index = None
             return
-        if self._faiss_path.exists():
+        raw_faiss = self.provider.read_faiss_index()
+        if raw_faiss:
             try:
-                from src.rag.indexing import VectorIndex
-                vi = VectorIndex(1)
-                vi.load_index(self._faiss_path)
-                if vi.index.ntotal == expected_ntotal:
-                    self._faiss_index = vi.index
+                index = faiss.deserialize_index(np.frombuffer(raw_faiss, dtype="uint8"))
+                if index.ntotal == expected_ntotal:
+                    self._faiss_index = index
                     return
                 logger.warning(
                     "FAISS index count mismatch (expected %d, found %d); rebuilding FAISS index from cached embeddings",
-                    expected_ntotal, vi.index.ntotal,
+                    expected_ntotal, index.ntotal,
                 )
             except Exception as e:
                 logger.warning("Could not load FAISS index (%s); rebuilding from cached embeddings", e)
         vi, _ = self._build_faiss_index()
         if vi is not None:
-            self.index_dir.mkdir(parents=True, exist_ok=True)
-            vi.save_index(self._faiss_path)
+            self.provider.write_faiss_index(faiss.serialize_index(vi.index).tobytes())
             self._faiss_index = vi.index
 
     def _save(self) -> None:
-        self.metadata_dir.mkdir(parents=True, exist_ok=True)
-        self.index_dir.mkdir(parents=True, exist_ok=True)
         vi, ntotal = self._build_faiss_index()
         meta = {
             "signature": self._signature(),
@@ -219,25 +222,27 @@ class ResumeLibrary:
             "faiss_ntotal": ntotal,
             "resumes": [asdict(r) for r in self._resumes.values()],
         }
-        tmp_meta = self.metadata_dir / "library.json.tmp"
-        tmp_meta.write_text(json.dumps(meta, ensure_ascii=False), encoding="utf-8")
-        tmp_vec = self.index_dir / "embeddings.tmp.npz"
-        np.savez(tmp_vec, **self._vectors) if self._vectors else np.savez(tmp_vec, _empty=np.zeros((0, 1)))
-        os.replace(tmp_vec, self._vec_path)
+        vec_buf = io.BytesIO()
+        if self._vectors:
+            np.savez(vec_buf, **self._vectors)
+        else:
+            np.savez(vec_buf, _empty=np.zeros((0, 1)))
+        self.provider.write_embeddings(vec_buf.getvalue())
         if vi is not None:
-            vi.save_index(self._faiss_path)
+            self.provider.write_faiss_index(faiss.serialize_index(vi.index).tobytes())
             self._faiss_index = vi.index
         else:
-            self._faiss_path.unlink(missing_ok=True)
+            self.provider.delete_faiss_index()
             self._faiss_index = None
-        os.replace(tmp_meta, self._meta_path)
+        self.provider.write_metadata(json.dumps(meta, ensure_ascii=False).encode("utf-8"))
+        gc.collect()
 
     # ---------- indexing ----------
-    def _index_file(self, path: Path, data: bytes, sha: str, stat) -> LibraryResume:
-        resume = LibraryResume(resume_id=sha[:16], file_name=path.name, sha256=sha,
-                               size=stat.st_size, mtime=stat.st_mtime, indexed_at=_now())
+    def _index_file(self, info: StoredObjectInfo, data: bytes, sha: str) -> LibraryResume:
+        resume = LibraryResume(resume_id=sha[:16], file_name=info.name, sha256=sha,
+                               size=info.size, mtime=info.mtime, indexed_at=_now())
         try:
-            text, pages = extract_pdf_text(data, path.name)
+            text, pages = extract_pdf_text(data, info.name)
         except AppError as e:
             resume.status, resume.error = "error", e.message
             return resume
@@ -249,16 +254,15 @@ class ResumeLibrary:
                   for section, content in sections.items() if content
                   for i, chunk in enumerate(split_text(content, count, settings.RESUME_CHUNK_TOKENS))]
         resume.text, resume.pages, resume.sections, resume.chunks = text, pages, sections, chunks
-        resume.candidate_name = guess_candidate_name(text, path.name)
+        resume.candidate_name = guess_candidate_name(text, info.name)
         self._vectors[resume.resume_id] = self.model.encode([c["text"] for c in chunks])
         return resume
 
     def sync(self) -> dict:
-        """Bring the index in line with the folder. Returns counts of what changed."""
+        """Bring the index in line with stored resumes. Returns counts of what changed."""
         with self._lock:
             self._load()
-            self.directory.mkdir(parents=True, exist_ok=True)
-            files = {p.name: p for p in sorted(self.directory.glob("*.pdf")) if p.is_file()}
+            files = {info.name: info for info in self.provider.list_resumes()}
             changes = {"added": 0, "updated": 0, "removed": 0, "errors": 0}
 
             for name in [n for n in self._resumes if n not in files]:
@@ -268,26 +272,25 @@ class ResumeLibrary:
                 changes["removed"] += 1
 
             seen_ids = {r.resume_id: r.file_name for r in self._resumes.values() if r.status == "ok"}
-            for name, path in files.items():
-                stat = path.stat()
+            for name, info in files.items():
                 known = self._resumes.get(name)
-                if known and known.size == stat.st_size and known.mtime == stat.st_mtime:
+                if known and known.size == info.size and known.mtime == info.mtime:
                     continue
-                data = path.read_bytes()
+                data = self.provider.read_resume(name)
                 sha = _sha256(data)
                 if known and known.sha256 == sha:
-                    known.mtime = stat.st_mtime
+                    known.mtime = info.mtime
                     continue
                 if known and known.status == "ok":
                     self._vectors.pop(known.resume_id, None)
                     seen_ids.pop(known.resume_id, None)
                 owner = seen_ids.get(sha[:16])
                 if owner and owner != name:
-                    resume = LibraryResume(resume_id=sha[:16], file_name=name, sha256=sha, size=stat.st_size,
-                                           mtime=stat.st_mtime, status="duplicate", indexed_at=_now(),
+                    resume = LibraryResume(resume_id=sha[:16], file_name=name, sha256=sha, size=info.size,
+                                           mtime=info.mtime, status="duplicate", indexed_at=_now(),
                                            error=f"Same content as {owner}; not ranked twice.")
                 else:
-                    resume = self._index_file(path, data, sha, stat)
+                    resume = self._index_file(info, data, sha)
                     if resume.status == "ok":
                         seen_ids[resume.resume_id] = name
                 changes["updated" if known else "added"] += 1
@@ -301,7 +304,7 @@ class ResumeLibrary:
 
     def rebuild(self) -> dict:
         with self._lock:
-            self._resumes, self._vectors, self._loaded = {}, {}, True
+            self._resumes, self._vectors, self._faiss_index, self._loaded = {}, {}, None, True
             return self.sync()
 
     # ---------- queries ----------
@@ -325,10 +328,7 @@ class ResumeLibrary:
 
     def read_pdf(self, resume_id: str) -> tuple[bytes, str]:
         resume = self.get(resume_id)
-        path = self.directory / resume.file_name
-        if not path.exists():
-            raise NotFoundError("The resume file is no longer in the candidate pool.")
-        return path.read_bytes(), resume.file_name
+        return self.provider.read_resume(resume.file_name), resume.file_name
 
     # ---------- changes from the API ----------
     def add(self, data: bytes, file_name: str) -> tuple[LibraryResume, bool]:
@@ -340,21 +340,25 @@ class ResumeLibrary:
             for resume in self._resumes.values():
                 if resume.sha256 == sha and resume.status == "ok":
                     return resume, True
+            active_count = sum(1 for r in self._resumes.values() if r.status == "ok")
+            if active_count >= settings.MAX_POOL_RESUMES:
+                raise InvalidInputError(
+                    f"The candidate pool has reached the limit of {settings.MAX_POOL_RESUMES} resumes. "
+                    "Remove an older resume before adding a new one."
+                )
             name = safe_file_name(file_name)
             stem, n = name[:-4], 2
-            while (self.directory / name).exists():
+            while self.provider.resume_exists(name):
                 name = f"{stem}_{n}.pdf"
                 n += 1
-            (self.directory / name).write_bytes(data)
+            self.provider.write_resume(name, data)
             self.sync()
             return self._resumes[name], False
 
     def delete(self, resume_id: str) -> None:
         with self._lock:
             resume = self.get(resume_id)
-            path = self.directory / resume.file_name
-            if path.exists():
-                path.unlink()
+            self.provider.delete_resume(resume.file_name)
             for name in [n for n, r in self._resumes.items() if r.resume_id == resume_id]:
                 self._resumes.pop(name)
             self._vectors.pop(resume_id, None)

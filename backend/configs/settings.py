@@ -55,9 +55,20 @@ class Settings(BaseSettings):
 
     # --- Environment & centralized persistent storage ---
     ENVIRONMENT: str = "development"
-    STORAGE_DIR: Path = PROJECT_ROOT / "storage"
-    RESUME_LIBRARY_DIR: Path | None = None  # optional override; defaults to STORAGE_DIR/resumes
+    STORAGE_BACKEND: str = "local"  # 'local' (dev) | 's3' (S3-compatible external storage for Render Free)
+    ALLOW_EPHEMERAL_STORAGE: bool = False  # explicit opt-in only for stateless demos without S3
+    STORAGE_DIR: Path = PROJECT_ROOT / "storage"  # local storage root or temp/model-cache dir on Render Free
+    RESUME_LIBRARY_DIR: Path | None = None  # optional override for local STORAGE_BACKEND
     REQUIRE_PERSISTENT_STORAGE: bool = False
+
+    # --- S3-compatible external object storage (used when STORAGE_BACKEND=s3) ---
+    S3_BUCKET: str | None = None
+    S3_ENDPOINT_URL: str | None = None
+    S3_REGION: str = "auto"
+    S3_ACCESS_KEY_ID: SecretStr | None = None
+    S3_SECRET_ACCESS_KEY: SecretStr | None = None
+    S3_PREFIX: str = "resume-analyzer"
+    S3_FORCE_PATH_STYLE: bool = True
 
     # --- LLM (Groq, OpenAI-compatible API) ---
     # The key is a SecretStr so it never shows up when settings are printed or logged.
@@ -95,17 +106,28 @@ class Settings(BaseSettings):
     # two values. Tune with: python -m scripts.check_semantic_calibration
     # Measured on the sample resumes (2026-11-21): unrelated JD 0.17-0.27, other-domain tech JD
     # 0.30-0.53, matching JD 0.61-0.74.
-    # --- Candidate Pool ---
+    # --- Candidate Pool & Resource Guards (Render Free 512 MB RAM ceiling) ---
     SCREEN_SEMANTIC_WEIGHT: float = 0.6        # relevance = semantic coverage x 0.6 + skill coverage x 0.4
     SCREEN_SKILL_WEIGHT: float = 0.4
     SCREEN_MAX_TOP_N: int = 100
-    WARM_UP_ON_START: bool = True               # load the model and index the pool at startup
+    MAX_POOL_RESUMES: int = 100
+    MAX_CONCURRENT_INFERENCE: int = 1
+    INFERENCE_ACQUIRE_TIMEOUT_S: float = 30.0
+    WARM_UP_ON_START: bool = False             # lazy load by default to fit Render Free 512 MB RAM ceiling
 
     # Chunk sizes in tokens (the embedding model reads at most 256).
     RESUME_CHUNK_TOKENS: int = 200
     JD_CHUNK_TOKENS: int = 120
     SEMANTIC_SIM_FLOOR: float = 0.25
     SEMANTIC_SIM_CEILING: float = 0.75
+
+    @field_validator("STORAGE_BACKEND", mode="before")
+    @classmethod
+    def _validate_storage_backend(cls, value):
+        backend = str(value or "local").strip().lower()
+        if backend not in ("local", "s3"):
+            raise ValueError(f"Invalid STORAGE_BACKEND '{backend}': must be 'local' or 's3'.")
+        return backend
 
     @field_validator("STORAGE_DIR", mode="before")
     @classmethod
@@ -199,8 +221,10 @@ class Settings(BaseSettings):
     def EMBEDDINGS_PATH(self) -> Path:
         return self.INDEXES_DIR / "embeddings.npz"
 
-    def is_storage_ready(self) -> bool:
-        required_dirs = (
+    def _local_dirs(self) -> tuple[Path, ...]:
+        if self.STORAGE_BACKEND == "s3":
+            return (self.STORAGE_DIR, self.CACHE_DIR, self.HF_CACHE_DIR)
+        return (
             self.STORAGE_DIR,
             self.RESUMES_DIR,
             self.INDEXES_DIR,
@@ -208,34 +232,38 @@ class Settings(BaseSettings):
             self.CACHE_DIR,
             self.HF_CACHE_DIR,
         )
-        if not all(d.is_dir() for d in required_dirs):
+
+    def is_storage_ready(self) -> bool:
+        if not all(d.is_dir() for d in self._local_dirs()):
             return False
         probe = self.STORAGE_DIR / ".storage_readiness_check"
         try:
             probe.write_text("ok", encoding="utf-8")
             probe.unlink(missing_ok=True)
-            return True
         except OSError:
             return False
+        if self.STORAGE_BACKEND == "s3":
+            try:
+                from src.storage.provider import create_storage_provider
+                return create_storage_provider(self).health_check()
+            except Exception:
+                return False
+        return True
 
     def ensure_storage_dirs(self) -> None:
-        """Create required persistent storage directories and verify write access."""
-        if (self.is_production or self.REQUIRE_PERSISTENT_STORAGE) and not (
-            os.getenv("STORAGE_DIR", "").strip() or os.getenv("DATA_DIR", "").strip()
-        ):
-            raise RuntimeError(
-                "STORAGE_DIR must be explicitly set to a persistent mount path (e.g. /var/data) in production."
-            )
+        """Validate persistence configuration, initialize local scratch/cache dirs, and verify external storage."""
+        if (self.is_production or self.REQUIRE_PERSISTENT_STORAGE) and self.STORAGE_BACKEND == "local":
+            if not self.ALLOW_EPHEMERAL_STORAGE:
+                raise RuntimeError(
+                    "Production requires STORAGE_BACKEND='s3' with S3_BUCKET and credentials because Render Free "
+                    "filesystems are ephemeral (or set ALLOW_EPHEMERAL_STORAGE=true explicitly for non-persistent mode)."
+                )
+            if not (os.getenv("STORAGE_DIR", "").strip() or os.getenv("DATA_DIR", "").strip()):
+                raise RuntimeError(
+                    "STORAGE_DIR must be explicitly set when using local storage in production."
+                )
 
-        required_dirs = (
-            self.STORAGE_DIR,
-            self.RESUMES_DIR,
-            self.INDEXES_DIR,
-            self.METADATA_DIR,
-            self.CACHE_DIR,
-            self.HF_CACHE_DIR,
-        )
-        for directory in required_dirs:
+        for directory in self._local_dirs():
             try:
                 directory.mkdir(parents=True, exist_ok=True)
             except OSError as exc:
@@ -247,6 +275,14 @@ class Settings(BaseSettings):
             probe.unlink(missing_ok=True)
         except OSError as exc:
             raise RuntimeError(f"Storage directory '{self.STORAGE_DIR}' is not writable: {exc}") from exc
+
+        if self.STORAGE_BACKEND == "s3":
+            from src.storage.provider import create_storage_provider
+            provider = create_storage_provider(self)
+            if not provider.health_check():
+                raise RuntimeError(
+                    f"External S3 storage bucket '{self.S3_BUCKET}' could not be reached or accessed."
+                )
 
         os.environ.setdefault("HF_HOME", str(self.HF_CACHE_DIR))
 
