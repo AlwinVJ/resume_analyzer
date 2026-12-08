@@ -426,13 +426,15 @@ result = score_resume(
 | `LLM_TIMEOUT_S`, `LLM_MAX_TOKENS` | `.env` | `60`, `4096` | Every LLM call |
 | `LLM_REASONING_EFFORT` | `.env` | `low` | gpt-oss models only |
 | `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Retries after 429 / 5xx / network errors |
-| `STORAGE_DIR` | `backend/.env` | `./storage` (`/var/data` in Docker) | Root persistent data directory (`resumes/`, `indexes/`, `metadata/`, `cache/`) |
+| `STORAGE_BACKEND` | `backend/.env` | `local` (`s3` in Docker) | Storage provider (`local` for dev, `s3` for S3/R2/MinIO external persistence) |
+| `STORAGE_DIR` | `backend/.env` | `./storage` (`/tmp/resume_analyzer` in Docker) | Local storage root or ephemeral HF cache/scratch directory |
 | `HF_HOME` | `backend/.env` | `STORAGE_DIR/cache/huggingface` | Hugging Face / Sentence-Transformers model cache |
+| `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PREFIX` | `backend/.env` | — | S3-compatible object storage credentials (required when `STORAGE_BACKEND=s3`) |
 | `FRONTEND_ORIGINS` | `backend/.env` | `http://localhost:5173,http://localhost:3000,...` | Comma-separated trusted CORS origins (wildcards disallowed) |
-| `ENVIRONMENT` | `backend/.env` | `development` (`production` in Docker) | Enables strict production checks (requires explicit `STORAGE_DIR`) |
-| `WARM_UP_ON_START` | `backend/.env` | `true` | Background-load embedding model and sync pool on startup (`false` for lazy init) |
+| `ENVIRONMENT` | `backend/.env` | `development` (`production` in Docker) | Enables strict production checks (requires `STORAGE_BACKEND=s3` unless `ALLOW_EPHEMERAL_STORAGE=true`) |
+| `WARM_UP_ON_START` | `backend/.env` | `false` | Lazy model loading by default to fit Render Free 512 MB RAM |
+| `MAX_CONCURRENT_INFERENCE`, `MAX_POOL_RESUMES` | `backend/.env` | `1`, `100` | Memory-protection concurrency & pool limits |
 | `PORT` | `backend/.env` | `8000` | HTTP port bound by Uvicorn (`0.0.0.0:$PORT`) |
-| `RESUME_LIBRARY_DIR` | `backend/.env` | `STORAGE_DIR/resumes` | Optional override for the candidate pool PDF folder |
 | `VITE_API_BASE_URL` | `frontend/.env` | `http://localhost:8000` (dev) | Public backend URL used by the Vite frontend |
 | `RESUME_CHUNK_TOKENS`, `JD_CHUNK_TOKENS` | `.env` | `200`, `120` | Chunk sizes (the model reads at most 256 tokens) |
 | `SCREEN_SEMANTIC_WEIGHT`, `SCREEN_SKILL_WEIGHT` | `.env` | `0.6`, `0.4` | Relevance blend in `/screen` |
@@ -459,7 +461,9 @@ Deploy the `frontend/` directory using Vercel's native GitHub + Vite integration
 - **Security:** Never place `GROQ_API_KEY` or backend secrets in `VITE_*` variables; Vercel bakes all `VITE_*` values into public browser JavaScript.
 - **Preview Deployments:** Vercel preview deployments generate dynamic URLs. Because wildcard CORS origins (`*` or `https://*.vercel.app`) are intentionally rejected by the backend, add specific trusted preview URLs to `FRONTEND_ORIGINS` on Render only when needed, or test previews against a dedicated staging backend.
 
-### Backend – Render (Docker Web Service)
+### Backend – Render Free (Docker Web Service + External S3 Storage)
+
+Render's free Web Service tier provides **512 MB RAM** and an **ephemeral container filesystem** (no Render Persistent Disks). To prevent data loss across restarts, sleeping, and deployments, candidate resumes, FAISS indexes, and metadata are stored in an **S3-compatible object bucket** (such as Cloudflare R2, AWS S3, Backblaze B2, or MinIO).
 
 Create a **Web Service** on Render connected to this repository:
 
@@ -470,54 +474,59 @@ Create a **Web Service** on Render connected to this repository:
 | **Dockerfile Path** | `./backend/Dockerfile` |
 | **Docker Build Context Directory** | `./backend` |
 | **Health Check Path** | `/health` |
-| **Persistent Disk Mount Path** | `/var/data` *(requires a paid Render plan)* |
 | **Environment Variable: `ENVIRONMENT`** | `production` |
-| **Environment Variable: `STORAGE_DIR`** | `/var/data` |
-| **Environment Variable: `HF_HOME`** | `/var/data/cache/huggingface` |
+| **Environment Variable: `STORAGE_BACKEND`** | `s3` |
+| **Environment Variable: `STORAGE_DIR`** | `/tmp/resume_analyzer` |
+| **Environment Variable: `HF_HOME`** | `/tmp/resume_analyzer/cache/huggingface` |
+| **Environment Variable: `S3_BUCKET`** | `<your-bucket-name>` |
+| **Environment Variable: `S3_ENDPOINT_URL`** | `https://<account-id>.r2.cloudflarestorage.com` *(or AWS/B2/MinIO endpoint)* |
+| **Environment Variable: `S3_REGION`** | `auto` *(or AWS region such as `us-east-1`)* |
+| **Environment Variable: `S3_ACCESS_KEY_ID`** | `<your-s3-access-key>` (Secret) |
+| **Environment Variable: `S3_SECRET_ACCESS_KEY`** | `<your-s3-secret-key>` (Secret) |
+| **Environment Variable: `S3_PREFIX`** | `resume-analyzer` |
 | **Environment Variable: `FRONTEND_ORIGINS`** | `https://<your-vercel-app>.vercel.app,http://localhost:5173,http://localhost:3000` |
 | **Environment Variable: `GROQ_API_KEY`** | `<your-groq-api-key>` (Secret) |
 | **Environment Variable: `GROQ_MODEL`** | `openai/gpt-oss-120b` |
-| **Environment Variable: `WARM_UP_ON_START`** | `true` *(or `false` to defer model loading until first request)* |
+| **Environment Variable: `WARM_UP_ON_START`** | `false` |
+| **Environment Variable: `MAX_CONCURRENT_INFERENCE`** | `1` |
 
-Render injects `PORT` automatically at runtime; [`backend/Dockerfile`](backend/Dockerfile) runs Uvicorn directly on `0.0.0.0:${PORT:-8000}` with `--proxy-headers` and no Nginx/Supervisor overhead.
+Render injects `PORT` automatically at runtime; [`backend/Dockerfile`](backend/Dockerfile) runs Uvicorn directly on `0.0.0.0:${PORT:-8000}` with `--proxy-headers` as non-root `appuser` (UID `10001`).
 
 ### Connecting Vercel Frontend to Render Backend
 
-1. Deploy the **Render backend service** first and verify `GET https://<your-backend>.onrender.com/health` and `/ready`.
-2. In **Vercel -> Project Settings -> Environment Variables**, set `VITE_API_BASE_URL=https://<your-backend>.onrender.com` (Production) and redeploy the frontend.
-3. Copy your final Vercel URL (e.g., `https://resume-analyzer.vercel.app`) and add it to `FRONTEND_ORIGINS` in **Render -> Environment Variables** (comma-separated, no trailing slash, no `*`).
-4. To add another trusted frontend origin later, append it to `FRONTEND_ORIGINS` in Render and trigger a service restart/redeploy.
+1. Create an S3-compatible bucket (for example, Cloudflare R2's free 10 GB tier) and generate access keys.
+2. Deploy the **Render backend service** and verify `GET https://<your-backend>.onrender.com/health` and `/ready`.
+3. In **Vercel -> Project Settings -> Environment Variables**, set `VITE_API_BASE_URL=https://<your-backend>.onrender.com` (Production) and redeploy the frontend.
+4. Copy your final Vercel URL (e.g., `https://resume-analyzer.vercel.app`) and add it to `FRONTEND_ORIGINS` in **Render -> Environment Variables** (comma-separated, no trailing slash, no `*`).
+5. To add another trusted frontend origin later, append it to `FRONTEND_ORIGINS` in Render and restart/redeploy the service.
 
-### Persistent Storage Layout (`STORAGE_DIR`)
+### External Storage Layout (`STORAGE_BACKEND=s3`)
 
-Container filesystems on Render are ephemeral across deployments and restarts. Setting `STORAGE_DIR=/var/data` with a mounted Render Persistent Disk persists all runtime artifacts:
+All persistent candidate data lives in object storage under `S3_PREFIX`, while `/tmp/resume_analyzer` holds only local ephemeral scratch/model cache:
 
 ```text
-<STORAGE_DIR>/                      # /var/data on Render, backend/storage locally
-├── resumes/                        # Uploaded candidate PDF resumes (POST /resumes)
+s3://<S3_BUCKET>/<S3_PREFIX>/
+├── resumes/<file_name>.pdf        # Uploaded candidate pool PDFs (POST /resumes)
 ├── indexes/
-│   ├── embeddings.npz              # Candidate chunk embeddings (float32, no pickle)
+│   ├── embeddings.npz             # Candidate chunk embeddings (float32, no pickle)
 │   └── faiss_index.bin             # Persisted FAISS vector index (IndexFlatL2)
-├── metadata/
-│   └── library.json                # Parsed resume metadata, sections, chunks, SHA-256 hashes
-└── cache/
-    └── huggingface/                # Cached all-MiniLM-L6-v2 model weights (HF_HOME)
+└── metadata/
+    └── library.json               # Parsed resume metadata, sections, chunks, SHA-256 hashes
 ```
 
-- **Fail-fast in production:** When `ENVIRONMENT=production` (or `RENDER=true`), startup fails immediately if `STORAGE_DIR` is missing or not writable rather than silently falling back to ephemeral disk.
-- **Note on Render Disk plans & permissions:** Render Persistent Disks are only available on paid Web Service plans and attach to a single instance (no horizontal multi-instance scaling). Note also that `backend/Dockerfile` runs as non-root `appuser` (UID `10001`); ensure the `/var/data` mount is writable by UID `10001` on the target host.
+- **Fail-fast in production:** When `ENVIRONMENT=production` (or `RENDER=true`) with `STORAGE_BACKEND=local`, startup fails immediately unless `ALLOW_EPHEMERAL_STORAGE=true` is explicitly set — preventing silent data loss on Render's ephemeral disk.
+- **Candidate Pool vs Analysis:** Use **Bulk Screening -> Candidate Pool -> Add to Pool** (`POST /resumes`) to add candidates persistently to S3 + FAISS, and **Analyze Resume** (`POST /analyze`) for one-off resume scoring.
 
-### Cold Starts, Model Caching, and Health Checks
+### Cold Starts, Lazy Model Loading, and 512 MB Memory Limits
 
-- **Model caching:** `all-MiniLM-L6-v2` (~90 MB) is stored in `HF_HOME` (`/var/data/cache/huggingface`) and loaded once via a thread-safe singleton (`get_embedding_model()`). The unintegrated cross-encoder (`src/rag/cross_encoder_reranker.py`) is never loaded by the API, saving memory.
-- **`GET /health` vs `GET /ready`:** `/health` returns `200 {"status": "healthy"}` immediately so Render health checks succeed as soon as Uvicorn binds `$PORT`. `/ready` reports storage writability and whether background warm-up / model loading has completed (`503` while initializing when `WARM_UP_ON_START=true`, or `200` with `"model_init": "lazy"` when `WARM_UP_ON_START=false`).
-- **Render Free/Starter trade-offs:** Sleeping free services incur cold starts (loading PyTorch + `all-MiniLM-L6-v2`, plus ~45–60 s HF download if no persistent cache exists) and tight 512 MB RAM limits. On constrained RAM plans without a persistent disk, set `WARM_UP_ON_START=false` or upgrade instance RAM as needed.
+- **Lazy initialization (`WARM_UP_ON_START=false`):** FastAPI starts cleanly without importing PyTorch or downloading `all-MiniLM-L6-v2` (~90 MB), keeping idle RAM low and letting `/health` & `/ready` pass immediately. On the first screening/analysis request, `get_embedding_model()` initializes once inside a thread-safe lock (`~45–60 s` if downloading from Hugging Face on cold wake-up) with single-threaded PyTorch (`OMP_NUM_THREADS=1`, `torch.set_num_threads(1)`, `torch.inference_mode()`).
+- **Concurrency & pool limits:** `MAX_CONCURRENT_INFERENCE=1` serializes heavy PDF/ML requests (`HTTP 503` with `Retry-After: 5` if busy past `INFERENCE_ACQUIRE_TIMEOUT_S`), and `MAX_POOL_RESUMES=100` bounds index growth inside 512 MB RAM.
+- **No cross-encoder:** `src/rag/cross_encoder_reranker.py` is not imported or loaded by API routes.
 
 ### Backup, retention, and cleanup
 
-- **No silent auto-deletion:** Starting a screening request or restarting the backend never deletes uploaded resumes or indexes.
-- **Per-candidate removal:** `DELETE /resumes/{resume_id}` removes both the PDF under `resumes/` and its metadata/vector/FAISS entries.
-- **Backups:** Use Render Disk Snapshots (or archive `/var/data/resumes`, `/var/data/metadata`, and `/var/data/indexes`). `cache/` re-downloads automatically if absent.
+- **No silent auto-deletion:** Starting a screening request or restarting the backend never deletes uploaded resumes or indexes in S3.
+- **Per-candidate removal:** Deleting a candidate in the UI (`DELETE /resumes/{resume_id}`) removes both the PDF object and its `library.json`, `embeddings.npz`, and `faiss_index.bin` entries.
 
 ---
 
