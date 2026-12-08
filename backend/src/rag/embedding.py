@@ -14,7 +14,17 @@ class EmbeddingModel:
         os.environ.setdefault("HF_HOME", str(settings.HF_CACHE_DIR))
         from sentence_transformers import SentenceTransformer
         logger.info("Loading embedding model %s", MODEL_NAME)
-        self.model = SentenceTransformer(MODEL_NAME, cache_folder=str(settings.HF_CACHE_DIR))
+        try:
+            self.model = SentenceTransformer(
+                MODEL_NAME,
+                cache_folder=str(settings.HF_CACHE_DIR),
+                local_files_only=True,
+            )
+        except Exception:
+            self.model = SentenceTransformer(
+                MODEL_NAME,
+                cache_folder=str(settings.HF_CACHE_DIR),
+            )
         self.max_tokens = int(getattr(self.model, "max_seq_length", 256) or 256)
 
     def encode(self, texts):
