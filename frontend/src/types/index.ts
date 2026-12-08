@@ -186,6 +186,30 @@ export interface ApiError {
   details?: unknown;
 }
 
+// Candidate Pool API contracts (/resumes)
+export interface PoolResumeSummary {
+  resume_id: string;
+  file_name: string;
+  candidate_name: string;
+  status: 'ok' | 'error' | 'duplicate' | string;
+  error?: string | null;
+  pages: number;
+  file_size: number;
+  uploaded_at: string;
+  chunks: number;
+  sections: string[];
+}
+
+export interface PoolResponse {
+  total: number;
+  resumes: PoolResumeSummary[];
+}
+
+export interface PoolUploadResponse {
+  resume: PoolResumeSummary;
+  already_in_pool: boolean;
+}
+
 // Dashboard statistics
 export interface DashboardStats {
   totalAnalyzed: number;

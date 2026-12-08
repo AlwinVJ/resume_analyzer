@@ -16,8 +16,12 @@ function resolveApiBaseUrl(): string {
 
 const API_BASE_URL = resolveApiBaseUrl();
 
+const DEFAULT_TIMEOUT_MS = 90_000;
+const GET_WAKEUP_RETRY_DELAYS_MS = [1500, 3000];
+
 interface RequestOptions extends RequestInit {
   params?: Record<string, string | number | boolean | undefined>;
+  timeoutMs?: number;
 }
 
 /**
@@ -48,9 +52,14 @@ function sanitizeErrorMessage(status: number, rawMessage?: string): string {
     return 'The provided information could not be processed. Please check your inputs.';
   }
 
-  // Service unavailable (e.g. LLM, vector index, backend down)
-  if (status === 503 || status === 502 || status === 504 || lower.includes('unavailable') || lower.includes('timeout')) {
-    return 'The analysis service is temporarily unavailable. Please try again in a moment.';
+  // Service unavailable (e.g. Render Free waking up, LLM, server busy)
+  if (status === 503 || status === 502 || status === 504 || lower.includes('unavailable')) {
+    return 'The backend service is waking up or temporarily busy. Please try again in a few seconds.';
+  }
+
+  // Request timeout
+  if (lower.includes('timeout') || lower.includes('timed out')) {
+    return 'The server took too long to respond—it may be waking up from inactivity or loading AI models. Please try again.';
   }
 
   // Not found
@@ -106,69 +115,123 @@ export class ApiClient {
       } satisfies ApiError;
     }
 
-    const { params, headers, ...customConfig } = options;
+    const { params, headers, timeoutMs = DEFAULT_TIMEOUT_MS, signal: callerSignal, ...customConfig } = options;
     const url = this.buildUrl(endpoint, params);
+    const method = (customConfig.method || 'GET').toUpperCase();
+    const maxRetries = method === 'GET' ? GET_WAKEUP_RETRY_DELAYS_MS.length : 0;
 
-    const config: RequestInit = {
-      ...customConfig,
-      headers: {
-        Accept: 'application/json',
-        ...headers,
-      },
-    };
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      const controller = new AbortController();
+      let timedOut = false;
+      const onCallerAbort = () => controller.abort();
+      if (callerSignal) {
+        if (callerSignal.aborted) {
+          controller.abort();
+        } else {
+          callerSignal.addEventListener('abort', onCallerAbort, { once: true });
+        }
+      }
 
-    try {
-      const response = await fetch(url, config);
-      const isJson = response.headers.get('content-type')?.includes('application/json');
-      const data = isJson ? await response.json() : await response.text();
+      const timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, timeoutMs);
 
-      if (!response.ok) {
-        // Log technical detail to console for developer inspection without showing in UI
-        if (typeof console !== 'undefined' && console.error) {
-          console.error(`[API Error] ${config.method || 'GET'} ${endpoint} -> Status ${response.status}`, data);
+      const config: RequestInit = {
+        ...customConfig,
+        method,
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/json',
+          ...headers,
+        },
+      };
+
+      try {
+        const response = await fetch(url, config);
+        const isJson = response.headers.get('content-type')?.includes('application/json');
+        const data = isJson ? await response.json() : await response.text();
+
+        if (!response.ok) {
+          if (
+            attempt < maxRetries &&
+            (response.status === 502 || response.status === 503 || response.status === 504)
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, GET_WAKEUP_RETRY_DELAYS_MS[attempt]));
+            continue;
+          }
+
+          if (typeof console !== 'undefined' && console.error) {
+            console.error(`[API Error] ${method} ${endpoint} -> Status ${response.status}`, data);
+          }
+
+          const rawDetail = typeof data === 'object' && data !== null && 'detail' in data
+            ? String((data as { detail: unknown }).detail)
+            : typeof data === 'string'
+            ? data
+            : undefined;
+
+          const errorCode =
+            typeof data === 'object' && data !== null && typeof (data as { error_code?: unknown }).error_code === 'string'
+              ? (data as { error_code: string }).error_code
+              : undefined;
+          const friendlyMessage =
+            errorCode && rawDetail ? rawDetail : sanitizeErrorMessage(response.status, rawDetail);
+
+          const error: ApiError = {
+            message: friendlyMessage,
+            status: response.status,
+            error_code: errorCode,
+          };
+          throw error;
         }
 
-        const rawDetail = typeof data === 'object' && data !== null && 'detail' in data
-          ? String((data as { detail: unknown }).detail)
-          : typeof data === 'string'
-          ? data
-          : undefined;
+        return data as T;
+      } catch (err: unknown) {
+        if (callerSignal?.aborted) {
+          throw {
+            message: 'Request cancelled.',
+            status: 0,
+          } satisfies ApiError;
+        }
 
-        // Errors from our backend carry an error_code, and their detail is already written
-        // for users (e.g. "This PDF is probably a scanned image..."): show it as it is.
-        // Anything else (proxies, crashes, FastAPI defaults) is rewritten into a friendly message.
-        const errorCode =
-          typeof data === 'object' && data !== null && typeof (data as { error_code?: unknown }).error_code === 'string'
-            ? (data as { error_code: string }).error_code
-            : undefined;
-        const friendlyMessage =
-          errorCode && rawDetail ? rawDetail : sanitizeErrorMessage(response.status, rawDetail);
+        if ((err as ApiError).message && (err as ApiError).status !== undefined) {
+          throw err;
+        }
 
-        const error: ApiError = {
-          message: friendlyMessage,
-          status: response.status,
-          error_code: errorCode,
+        if (timedOut) {
+          throw {
+            message: sanitizeErrorMessage(504, 'timeout'),
+            status: 504,
+          } satisfies ApiError;
+        }
+
+        if (attempt < maxRetries) {
+          await new Promise((resolve) => setTimeout(resolve, GET_WAKEUP_RETRY_DELAYS_MS[attempt]));
+          continue;
+        }
+
+        if (typeof console !== 'undefined' && console.error) {
+          console.error(`[Network Error] ${method} ${endpoint}`, err);
+        }
+
+        const networkError: ApiError = {
+          message: sanitizeErrorMessage(0),
+          status: 0,
         };
-        throw error;
+        throw networkError;
+      } finally {
+        clearTimeout(timer);
+        if (callerSignal) {
+          callerSignal.removeEventListener('abort', onCallerAbort);
+        }
       }
-
-      return data as T;
-    } catch (err: unknown) {
-      if ((err as ApiError).message && (err as ApiError).status !== undefined) {
-        throw err;
-      }
-
-      // Log network error for developer inspection
-      if (typeof console !== 'undefined' && console.error) {
-        console.error(`[Network Error] ${config.method || 'GET'} ${endpoint}`, err);
-      }
-
-      const networkError: ApiError = {
-        message: sanitizeErrorMessage(0),
-        status: 0,
-      };
-      throw networkError;
     }
+
+    throw {
+      message: sanitizeErrorMessage(0),
+      status: 0,
+    } satisfies ApiError;
   }
 
   public get<T>(endpoint: string, options?: RequestOptions): Promise<T> {
