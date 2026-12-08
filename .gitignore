@@ -28,8 +28,8 @@ Thumbs.db
 .env
 
 # Generated index and evaluation caches
-storage/
-backend/storage/
+/storage/
+/backend/storage/
 backend/.pytest_cache/
 
 *.log

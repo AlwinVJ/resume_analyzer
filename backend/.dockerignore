@@ -21,8 +21,8 @@ __pycache__
 **/.env.*
 !.env.example
 
-storage/
-data/
-eval/
-tests/
-scripts/
+/storage/
+/data/
+/eval/
+/tests/
+/scripts/
