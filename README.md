@@ -628,9 +628,12 @@ git push -u origin feature/<your-feature>
 
 | Area | Branch | Contributor |
 |---|---|---|
-| PDF ingestion, RAG module, JD parsing, screening and indexing services | `feature/pdf-ingestion`, `feature/rag-module`, `feature/llm-jd-parser` | haroonpuzhakkal07-pixel |
-| Scoring engine | `feature/scoring-system` | AlwinVJ |
+| PDF ingestion, RAG module, JD parsing, screening and indexing services | `feature/pdf-ingestion`, `feature/rag-module`, `feature/llm-jd-parser` | Haroon |
+| Scoring engine | `feature/scoring-system` | Alwin V J |
 | Skill engine | `feature/skill-extract` | Athira Suresh |
+
+---
+**Live Demo:** [Resume Analyzer](https://resume-analyzer-ten-smoky.vercel.app/)
 
 ---
 
