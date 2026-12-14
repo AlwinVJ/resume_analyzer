@@ -34,34 +34,37 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
     <Card
       title={
         <div className="flex items-center gap-2">
-          <Layers className="w-4 h-4 text-emerald-600" />
-          <span>Skill Coverage & Gap Analysis</span>
+          <Layers className="w-4 h-4 text-forest-800" />
+          <span>Skill Coverage &amp; Gap Analysis</span>
         </div>
       }
       subtitle={`Matched ${skillGap.matched_skills.length} of ${skillGap.jd_skills.length} target skills (${matchPercentage}%)`}
       action={
-        <div className="flex items-center gap-2">
-          <div className="inline-flex rounded-lg border border-slate-200 p-0.5 bg-slate-50 text-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex rounded-sm border border-ivory-200 p-0.5 bg-ivory-100/80 text-xs">
             <button
+              type="button"
               onClick={() => setFilter('all')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
-                filter === 'all' ? 'bg-white font-medium text-slate-900 shadow-2xs' : 'text-slate-500'
+              className={`px-2.5 py-1 rounded-sm transition-colors ${
+                filter === 'all' ? 'bg-[#FDFCF8] font-medium text-charcoal-900' : 'text-charcoal-500'
               }`}
             >
               All
             </button>
             <button
+              type="button"
               onClick={() => setFilter('matched')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
-                filter === 'matched' ? 'bg-white font-medium text-slate-900 shadow-2xs' : 'text-slate-500'
+              className={`px-2.5 py-1 rounded-sm transition-colors ${
+                filter === 'matched' ? 'bg-[#FDFCF8] font-medium text-charcoal-900' : 'text-charcoal-500'
               }`}
             >
               Matched ({skillGap.matched_skills.length})
             </button>
             <button
+              type="button"
               onClick={() => setFilter('missing')}
-              className={`px-2.5 py-1 rounded-md transition-colors ${
-                filter === 'missing' ? 'bg-white font-medium text-slate-900 shadow-2xs' : 'text-slate-500'
+              className={`px-2.5 py-1 rounded-sm transition-colors ${
+                filter === 'missing' ? 'bg-[#FDFCF8] font-medium text-charcoal-900' : 'text-charcoal-500'
               }`}
             >
               Gaps ({skillGap.gap_count})
@@ -70,11 +73,12 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
 
           {skillGap.missing_skills.length > 0 && (
             <button
+              type="button"
               onClick={handleCopyMissing}
-              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 bg-white border border-slate-200 rounded-lg shadow-2xs transition-colors"
+              className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium text-charcoal-700 hover:text-charcoal-900 bg-[#FDFCF8] border border-ivory-200 rounded-sm transition-colors"
               title="Copy missing skills list"
             >
-              {copied ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? <Check className="w-3.5 h-3.5 text-forest-800" /> : <Copy className="w-3.5 h-3.5" />}
               <span>{copied ? 'Copied' : 'Copy Gaps'}</span>
             </button>
           )}
@@ -82,15 +86,12 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
       }
     >
       <div className="space-y-6">
-        {/* Matched Skills Section */}
         {(filter === 'all' || filter === 'matched') && (
           <div>
-            <div className="flex items-center justify-between mb-2.5">
-              <span className="text-xs font-semibold text-emerald-800 uppercase tracking-wider flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Verified Matched Skills ({skillGap.matched_skills.length})
-              </span>
-            </div>
+            <span className="text-[10px] font-mono text-forest-800 uppercase tracking-[0.12em] flex items-center gap-1.5 mb-2.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-forest-700" />
+              Verified Matched Skills ({skillGap.matched_skills.length})
+            </span>
             {skillGap.matched_skills.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {skillGap.matched_skills.map((skill, idx) => {
@@ -106,18 +107,17 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
                 })}
               </div>
             ) : (
-              <p className="text-xs text-slate-400 italic">No skills matched directly with requirements.</p>
+              <p className="text-xs text-charcoal-400 italic">No skills matched directly with requirements.</p>
             )}
           </div>
         )}
 
-        {/* Missing Required Skills Section */}
         {(filter === 'all' || filter === 'missing') && (
-          <div className="space-y-4 pt-2 border-t border-slate-100">
+          <div className="space-y-4 pt-3 border-t border-ivory-200">
             {requiredMissing.length > 0 && (
               <div>
-                <span className="text-xs font-semibold text-rose-800 uppercase tracking-wider flex items-center gap-1.5 mb-2.5">
-                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                <span className="text-[10px] font-mono text-rose-800 uppercase tracking-[0.12em] flex items-center gap-1.5 mb-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-700" />
                   Critical Missing Requirements ({requiredMissing.length})
                 </span>
                 <div className="flex flex-wrap gap-2">
@@ -135,8 +135,8 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
 
             {preferredMissing.length > 0 && (
               <div>
-                <span className="text-xs font-semibold text-amber-800 uppercase tracking-wider flex items-center gap-1.5 mb-2.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                <span className="text-[10px] font-mono text-terracotta-700 uppercase tracking-[0.12em] flex items-center gap-1.5 mb-2.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-terracotta-500" />
                   Secondary / Preferred Skill Gaps ({preferredMissing.length})
                 </span>
                 <div className="flex flex-wrap gap-2">
@@ -153,16 +153,15 @@ export const SkillAnalysisCard: React.FC<SkillAnalysisCardProps> = ({ skillGap }
             )}
 
             {skillGap.missing_skills.length === 0 && (
-              <p className="text-xs text-emerald-600 font-medium">All target skills are matched!</p>
+              <p className="text-xs text-forest-800 font-medium">All target skills are matched.</p>
             )}
           </div>
         )}
 
-        {/* Uncertain or unverified items if any */}
         {skillGap.uncertain_skills && skillGap.uncertain_skills.length > 0 && (
-          <div className="pt-2 border-t border-slate-100">
-            <span className="text-xs font-semibold text-slate-500 uppercase tracking-wider flex items-center gap-1.5 mb-2">
-              <AlertTriangle className="w-3.5 h-3.5 text-slate-400" />
+          <div className="pt-3 border-t border-ivory-200">
+            <span className="text-[10px] font-mono text-charcoal-500 uppercase tracking-[0.12em] flex items-center gap-1.5 mb-2">
+              <AlertTriangle className="w-3.5 h-3.5 text-charcoal-400" />
               Contextually Uncertain Skills ({skillGap.uncertain_skills.length})
             </span>
             <div className="flex flex-wrap gap-2">

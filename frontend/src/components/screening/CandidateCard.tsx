@@ -6,7 +6,7 @@ import { Button } from '../common/Button';
 import { formatDuration } from '../../utils/experience';
 import { RELEVANCE_TOOLTIP } from './CandidateTable';
 import {
-  ChevronRight,
+  ArrowRight,
   Briefcase,
   GraduationCap,
   Sparkles,
@@ -43,64 +43,58 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
 
   return (
     <div
-      className={`bg-white rounded-xl border p-5 transition-all shadow-xs hover:shadow-card flex flex-col justify-between ${
-        isSelected ? 'border-emerald-500 ring-2 ring-emerald-50' : 'border-slate-200'
+      className={`bg-[#FDFCF8] rounded-sm border p-5 transition-colors flex flex-col justify-between ${
+        isSelected ? 'border-forest-800 ring-1 ring-forest-800/20' : 'border-ivory-200'
       }`}
     >
       <div>
         <div className="flex items-start justify-between gap-3 mb-3">
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center font-bold text-xs text-slate-700 shrink-0">
-              {candidate.candidate_name.charAt(0)}
-            </div>
-            <div className="min-w-0">
-              <h4
-                onClick={() => onSelect(candidate)}
-                className="font-semibold text-slate-900 text-sm leading-snug hover:text-emerald-600 cursor-pointer truncate"
-              >
-                {candidate.candidate_name}
-              </h4>
-              <p className="text-[11px] font-mono text-slate-400 truncate max-w-[160px]">
-                {candidate.file_name}
-              </p>
-            </div>
+          <div className="min-w-0">
+            {isRelevance && candidate.rank !== undefined && (
+              <span className="text-[10px] font-mono uppercase tracking-[0.12em] text-charcoal-400 block mb-0.5">
+                Rank {String(candidate.rank).padStart(2, '0')}
+              </span>
+            )}
+            <button
+              type="button"
+              onClick={() => onSelect(candidate)}
+              className="font-serif text-lg font-medium text-charcoal-900 hover:text-forest-800 text-left leading-snug truncate block max-w-full"
+            >
+              {candidate.candidate_name}
+            </button>
+            <p className="text-[11px] font-mono text-charcoal-400 truncate mt-0.5">
+              {candidate.file_name}
+            </p>
           </div>
 
-          {isRelevance ? (
-            candidate.rank !== undefined && (
-              <span className="text-[11px] font-mono font-semibold px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 shrink-0">
-                #{candidate.rank}
-              </span>
-            )
-          ) : (
-            candidate.verdict && <StatusBadge verdict={candidate.verdict} size="sm" />
+          {!isRelevance && candidate.verdict && (
+            <StatusBadge verdict={candidate.verdict} size="sm" />
           )}
         </div>
 
-        {/* Score & Key Highlights */}
         <div
-          className="my-4 flex items-center justify-between p-3 bg-slate-50/70 rounded-lg border border-slate-100"
+          className="my-4 flex items-center justify-between px-3.5 py-3 bg-ivory-50 rounded-sm border border-ivory-200"
           title={isRelevance ? RELEVANCE_TOOLTIP : undefined}
         >
           <div className="flex flex-col">
-            <span className="text-[10px] uppercase font-semibold text-slate-400 tracking-wider">
-              {isRelevance ? 'Relevance' : 'Match Rating'}
+            <span className="text-[10px] font-mono uppercase text-charcoal-500 tracking-[0.12em]">
+              {isRelevance ? 'Relevance' : 'Match Score'}
             </span>
-            <span className="text-2xl font-bold font-mono text-slate-900">
+            <span className="font-serif text-3xl text-charcoal-900 leading-none mt-1">
               {isRelevance ? relevanceVal : `${candidate.score}%`}
             </span>
           </div>
           <div className="text-right text-xs">
             {isRelevance ? (
-              <span className="text-slate-700 font-medium block">
-                {candidate.matched_skills.length} of {totalSkillsChecked} skills
+              <span className="font-mono text-charcoal-700 block">
+                {candidate.matched_skills.length}/{totalSkillsChecked} skills
               </span>
             ) : (
               <>
-                <span className="text-emerald-700 font-medium block">
+                <span className="text-forest-800 font-medium block">
                   {candidate.matched_skills.length} matched
                 </span>
-                <span className="text-slate-400 block text-[11px]">
+                <span className="text-charcoal-500 block text-[11px]">
                   {candidate.missing_skills.length} gaps
                 </span>
               </>
@@ -109,13 +103,13 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
         </div>
 
         {isRelevance ? (
-          <div className="space-y-2 text-xs text-slate-600 mb-4">
+          <div className="space-y-2 text-xs text-charcoal-600 mb-4">
             {candidate.missing_required_skills && candidate.missing_required_skills.length > 0 && (
               <div className="flex flex-wrap gap-1">
                 {candidate.missing_required_skills.map((skill, idx) => (
                   <span
                     key={idx}
-                    className="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded border border-rose-300 text-rose-700 bg-white"
+                    className="inline-block text-[10px] font-medium px-1.5 py-0.5 rounded-sm border border-rose-300 text-rose-700 bg-rose-50/50"
                   >
                     {skill}
                   </span>
@@ -124,36 +118,35 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
             )}
 
             {candidate.evidence && candidate.evidence.length > 0 && (
-              <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed">
+              <p className="text-[11px] text-charcoal-500 line-clamp-2 leading-relaxed">
                 {candidate.evidence[0].text}
               </p>
             )}
 
             {candidate.match_result && (
-              <div className="pt-2 border-t border-slate-100 flex items-center gap-1.5 flex-wrap text-[11px] text-slate-700">
-                <span className="font-medium">Analysed: {candidate.match_result.final_score} ·</span>
+              <div className="pt-2 border-t border-ivory-200 flex items-center gap-1.5 flex-wrap text-[11px] text-charcoal-700">
+                <span className="font-mono">Analysed: {candidate.match_result.final_score} ·</span>
                 <StatusBadge verdict={candidate.match_result.verdict} size="sm" />
               </div>
             )}
 
             {analysisError && (
-              <div className="p-2 rounded-lg bg-rose-50 border border-rose-200/70 text-[11px] text-rose-700 flex items-start gap-1.5">
+              <div className="p-2 rounded-sm bg-rose-50 border border-rose-200 text-[11px] text-rose-800 flex items-start gap-1.5">
                 <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
                 <span>{analysisError}</span>
               </div>
             )}
           </div>
         ) : (
-          /* Details row (match mode) */
-          <div className="space-y-1.5 text-xs text-slate-600 mb-4">
-            <div className="flex items-center justify-between py-1 border-b border-slate-100">
-              <span className="text-slate-400 flex items-center gap-1">
+          <div className="space-y-1.5 text-xs text-charcoal-600 mb-4">
+            <div className="flex items-center justify-between py-1 border-b border-ivory-200">
+              <span className="text-charcoal-500 flex items-center gap-1.5">
                 <Briefcase className="w-3.5 h-3.5" />
                 Experience
               </span>
               <div className="text-right flex items-center gap-2">
                 {typeof candidate.experience_years === 'number' && (
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-[11px] font-mono text-charcoal-500">
                     {formatDuration(Math.round(candidate.experience_years * 12))}
                   </span>
                 )}
@@ -166,32 +159,30 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
               </div>
             </div>
             <div className="flex items-center justify-between py-1">
-              <span className="text-slate-400 flex items-center gap-1">
+              <span className="text-charcoal-500 flex items-center gap-1.5">
                 <GraduationCap className="w-3.5 h-3.5" />
                 Education
               </span>
-              <div>
-                <CompatibilityBadge
-                  level={candidate.education_compatibility}
-                  plainTextIfNull
-                  fallbackText="Not evaluated"
-                  size="sm"
-                />
-              </div>
+              <CompatibilityBadge
+                level={candidate.education_compatibility}
+                plainTextIfNull
+                fallbackText="Not evaluated"
+                size="sm"
+              />
             </div>
           </div>
         )}
       </div>
 
-      <div className="flex items-center gap-2 pt-3 border-t border-slate-100">
+      <div className="flex items-center gap-2 pt-3 border-t border-ivory-200">
         {onToggleSelect && (
           <button
             type="button"
             onClick={onToggleSelect}
-            className={`text-xs px-2.5 py-1.5 rounded-lg border font-medium transition-colors ${
+            className={`text-xs px-2.5 py-1.5 rounded-sm border font-medium transition-colors ${
               isSelected
-                ? 'bg-emerald-50 text-emerald-700 border-emerald-300'
-                : 'bg-white text-slate-600 border-slate-200 hover:bg-slate-50'
+                ? 'bg-sage-100 text-forest-800 border-sage-300'
+                : 'bg-[#FDFCF8] text-charcoal-700 border-ivory-200 hover:bg-ivory-100'
             }`}
           >
             {isSelected ? 'Selected' : 'Compare'}
@@ -203,10 +194,10 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
             <Button
               variant="outline"
               size="sm"
-              className="flex-1 bg-white hover:bg-slate-50 text-slate-700"
+              className="flex-1"
               onClick={() => onSelect(candidate)}
-              leftIcon={<FileText className="w-3.5 h-3.5 text-emerald-600" />}
-              rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+              leftIcon={<FileText className="w-3.5 h-3.5 text-forest-800" />}
+              rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
             >
               View analysis
             </Button>
@@ -214,11 +205,11 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
             <Button
               variant="outline"
               size="sm"
-              className="flex-1 bg-white hover:bg-slate-50 text-slate-700"
+              className="flex-1"
               isLoading={isAnalyzing}
               disabled={anyAnalyzing}
               onClick={() => onRunFullAnalysis(candidate)}
-              leftIcon={!isAnalyzing ? <Sparkles className="w-3.5 h-3.5 text-emerald-600" /> : undefined}
+              leftIcon={!isAnalyzing ? <Sparkles className="w-3.5 h-3.5 text-forest-800" /> : undefined}
             >
               Run full analysis
             </Button>
@@ -226,9 +217,9 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
             <Button
               variant="outline"
               size="sm"
-              className="flex-1 bg-white hover:bg-slate-50 text-slate-700"
+              className="flex-1"
               onClick={() => onSelect(candidate)}
-              rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+              rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
             >
               Details
             </Button>
@@ -237,11 +228,11 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
           <Button
             variant="outline"
             size="sm"
-            className="flex-1 bg-white hover:bg-slate-50 text-slate-700"
+            className="flex-1"
             onClick={() => onSelect(candidate)}
-            rightIcon={<ChevronRight className="w-3.5 h-3.5" />}
+            rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
           >
-            View Full Report
+            Open report
           </Button>
         )}
       </div>

@@ -27,20 +27,12 @@ export const CandidateDetailView: React.FC = () => {
   };
 
   if (selectedMatchResult) {
-    return (
-      <AnalysisResultView
-        result={selectedMatchResult}
-        onBack={handleBack}
-      />
-    );
+    return <AnalysisResultView result={selectedMatchResult} onBack={handleBack} />;
   }
 
   if (selectedCandidate?.match_result) {
     return (
-      <AnalysisResultView
-        result={selectedCandidate.match_result}
-        onBack={handleBack}
-      />
+      <AnalysisResultView result={selectedCandidate.match_result} onBack={handleBack} />
     );
   }
 
@@ -64,10 +56,10 @@ export const CandidateDetailView: React.FC = () => {
 
   return (
     <EmptyState
-      icon={<FileSearch className="w-8 h-8 text-slate-400" />}
+      icon={<FileSearch className="w-5 h-5" />}
       title="No Candidate Selected"
-      description="Select a candidate from the screening table or analysis history to view their evaluation details."
-      actionText="Go to Bulk Screening"
+      description="Select a candidate from Bulk Results or Analysis History to inspect their detailed evaluation."
+      actionText="Go to Bulk Results"
       onAction={() => setCurrentTab('screening')}
     />
   );
