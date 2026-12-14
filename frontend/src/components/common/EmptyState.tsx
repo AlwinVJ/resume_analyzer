@@ -1,7 +1,7 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
 import { Button } from './Button';
-import { FileQuestion } from 'lucide-react';
+import { FileText } from 'lucide-react';
 
 export interface EmptyStateProps {
   icon?: React.ReactNode;
@@ -23,19 +23,19 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   return (
     <div
       className={cn(
-        'flex flex-col items-center justify-center text-center p-12 bg-white rounded-xl border border-dashed border-slate-300',
+        'flex flex-col items-center justify-center text-center px-6 py-12 bg-[#FDFCF8] rounded-sm border border-dashed border-ivory-300',
         className
       )}
     >
-      <div className="w-12 h-12 rounded-full bg-slate-100 text-slate-500 flex items-center justify-center mb-4">
-        {icon || <FileQuestion className="w-6 h-6" />}
+      <div className="w-11 h-11 rounded-sm bg-ivory-100 border border-ivory-200 text-forest-800 flex items-center justify-center mb-4">
+        {icon || <FileText className="w-5 h-5" />}
       </div>
-      <h3 className="text-base font-semibold text-slate-800">{title}</h3>
-      <p className="text-sm text-slate-500 mt-1.5 max-w-sm mb-6 leading-relaxed">
+      <h3 className="font-serif text-xl font-medium text-charcoal-900">{title}</h3>
+      <p className="text-xs sm:text-sm text-charcoal-500 mt-1.5 max-w-md mb-6 leading-relaxed">
         {description}
       </p>
       {actionText && onAction && (
-        <Button onClick={onAction} size="md">
+        <Button onClick={onAction} size="md" variant="primary">
           {actionText}
         </Button>
       )}

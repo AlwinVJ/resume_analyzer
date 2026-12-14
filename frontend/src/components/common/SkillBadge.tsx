@@ -18,16 +18,16 @@ export const SkillBadge: React.FC<SkillBadgeProps> = ({
   className,
 }) => {
   const styles = {
-    matched: 'bg-emerald-50 text-emerald-800 border-emerald-200/90 hover:bg-emerald-100/70',
-    'missing-required': 'bg-rose-50 text-rose-800 border-rose-200/90 hover:bg-rose-100/70',
-    'missing-preferred': 'bg-amber-50 text-amber-800 border-amber-200/90 hover:bg-amber-100/70',
-    neutral: 'bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200/70',
+    matched: 'bg-sage-100/80 text-forest-800 border-sage-200 hover:bg-sage-100',
+    'missing-required': 'bg-rose-50/80 text-rose-800 border-rose-200 hover:bg-rose-100/60',
+    'missing-preferred': 'bg-terracotta-50 text-terracotta-700 border-terracotta-200 hover:bg-terracotta-100/60',
+    neutral: 'bg-[#FDFCF8] text-charcoal-700 border-ivory-200 hover:bg-ivory-100/70',
   };
 
   const icons = {
-    matched: <Check className="w-3 h-3 text-emerald-600 shrink-0" />,
-    'missing-required': <X className="w-3 h-3 text-rose-600 shrink-0" />,
-    'missing-preferred': <AlertTriangle className="w-3 h-3 text-amber-600 shrink-0" />,
+    matched: <Check className="w-3 h-3 text-forest-700 shrink-0" />,
+    'missing-required': <X className="w-3 h-3 text-rose-700 shrink-0" />,
+    'missing-preferred': <AlertTriangle className="w-3 h-3 text-terracotta-600 shrink-0" />,
     neutral: null,
   };
 
@@ -35,7 +35,7 @@ export const SkillBadge: React.FC<SkillBadgeProps> = ({
     <span
       title={evidence || (importance ? `Weight: ${importance}` : undefined)}
       className={cn(
-        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium border transition-colors',
+        'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-sm text-xs font-medium border transition-colors',
         styles[type],
         className
       )}
@@ -43,7 +43,7 @@ export const SkillBadge: React.FC<SkillBadgeProps> = ({
       {icons[type]}
       <span className="capitalize">{name}</span>
       {type === 'missing-required' && (
-        <span className="text-[10px] uppercase font-semibold text-rose-500 bg-rose-100/60 px-1 rounded">
+        <span className="text-[9px] font-mono uppercase font-semibold text-rose-700 bg-rose-100 px-1 rounded-sm">
           Req
         </span>
       )}

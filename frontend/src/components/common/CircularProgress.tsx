@@ -14,11 +14,11 @@ export const CircularProgress: React.FC<CircularProgressProps> = ({
   completed,
   total,
   failed = 0,
-  size = 124,
+  size = 120,
   label = 'resumes processed',
   className,
 }) => {
-  const stroke = 9;
+  const stroke = 8;
   const dimension = size;
   const radius = (dimension - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
@@ -51,23 +51,21 @@ export const CircularProgress: React.FC<CircularProgressProps> = ({
           className="transform -rotate-90"
           aria-hidden="true"
         >
-          {/* Background Track */}
           <circle
             cx={dimension / 2}
             cy={dimension / 2}
             r={radius}
-            stroke="#e2e8f0"
+            stroke="#E4E0D3"
             strokeWidth={stroke}
             fill="transparent"
           />
 
-          {/* Successful (Emerald) Arc */}
           {safeSuccessful > 0 && (
             <circle
               cx={dimension / 2}
               cy={dimension / 2}
               r={radius}
-              stroke="#10b981"
+              stroke="#0E2F1E"
               strokeWidth={stroke}
               fill="transparent"
               strokeDasharray={`${successfulStrokeLength} ${circumference}`}
@@ -77,13 +75,12 @@ export const CircularProgress: React.FC<CircularProgressProps> = ({
             />
           )}
 
-          {/* Failed (Rose) Arc */}
           {safeFailed > 0 && (
             <circle
               cx={dimension / 2}
               cy={dimension / 2}
               r={radius}
-              stroke="#f43f5e"
+              stroke="#C47934"
               strokeWidth={stroke}
               fill="transparent"
               strokeDasharray={`${failedStrokeLength} ${circumference}`}
@@ -94,12 +91,11 @@ export const CircularProgress: React.FC<CircularProgressProps> = ({
           )}
         </svg>
 
-        {/* Center Content */}
         <div className="absolute flex flex-col items-center justify-center text-center px-2">
-          <span className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 font-mono">
+          <span className="text-2xl font-serif font-medium tracking-tight text-charcoal-900">
             {completed} / {total}
           </span>
-          <span className="text-[10px] sm:text-[11px] text-slate-400 font-medium tracking-tight mt-0.5">
+          <span className="text-[10px] text-charcoal-500 font-mono uppercase tracking-wider mt-0.5">
             {label}
           </span>
         </div>

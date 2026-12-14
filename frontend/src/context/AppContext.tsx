@@ -13,7 +13,10 @@ export type NavigationTab =
   | 'screening'
   | 'history'
   | 'candidate-detail'
-  | 'history-session';
+  | 'history-session'
+  | 'about';
+
+export type AnalyzeWorkspaceMode = 'individual' | 'bulk';
 
 export interface ActiveScreeningSession {
   mode: 'pool' | 'upload';
@@ -22,11 +25,15 @@ export interface ActiveScreeningSession {
   failedList?: { fileName: string; reason: string }[];
   historyId: string | null;
   jobDescription: string;
+  processedAt?: string;
 }
 
 interface AppContextType {
   currentTab: NavigationTab;
   setCurrentTab: (tab: NavigationTab) => void;
+  analyzeMode: AnalyzeWorkspaceMode;
+  setAnalyzeMode: (mode: AnalyzeWorkspaceMode) => void;
+  openAnalyzeWorkspace: (mode?: AnalyzeWorkspaceMode) => void;
   selectedMatchResult: MatchResult | null;
   setSelectedMatchResult: (result: MatchResult | null) => void;
   selectedCandidate: CandidateScreeningResult | null;
@@ -51,11 +58,20 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [currentTab, setCurrentTab] = useState<NavigationTab>('dashboard');
+  const [analyzeMode, setAnalyzeMode] = useState<AnalyzeWorkspaceMode>('individual');
   const [selectedMatchResult, setSelectedMatchResult] = useState<MatchResult | null>(null);
   const [selectedCandidate, setSelectedCandidate] = useState<CandidateScreeningResult | null>(null);
   const [selectedHistorySession, setSelectedHistorySession] = useState<AnalysisHistoryItem | null>(null);
   const [candidateDetailReturnTab, setCandidateDetailReturnTab] = useState<NavigationTab>('screening');
   const [activeScreeningSession, setActiveScreeningSession] = useState<ActiveScreeningSession | null>(null);
+
+  const openAnalyzeWorkspace = (mode: AnalyzeWorkspaceMode = 'individual') => {
+    setAnalyzeMode(mode);
+    if (mode === 'individual') {
+      setSelectedMatchResult(null);
+    }
+    setCurrentTab('analyze');
+  };
 
   const openHistorySession = (item: AnalysisHistoryItem) => {
     setSelectedHistorySession(item);
@@ -111,7 +127,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     matchResult: MatchResult,
     openReport: boolean = false
   ) => {
-    // 1. Update selectedCandidate & selectedMatchResult if looking at this candidate
     setSelectedCandidate((prev) =>
       prev && prev.resume_id === resumeId ? { ...prev, match_result: matchResult } : prev
     );
@@ -119,7 +134,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedMatchResult(matchResult);
     }
 
-    // 2. Update active screening session if present
     setActiveScreeningSession((prev) => {
       if (!prev) return prev;
       const found = prev.candidates.some((c) => c.resume_id === resumeId);
@@ -139,7 +153,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       };
     });
 
-    // 3. Update selectedHistorySession if present
     setSelectedHistorySession((prev) => {
       if (!prev || !prev.candidates) return prev;
       const found = prev.candidates.some((c) => c.resume_id === resumeId);
@@ -166,6 +179,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       value={{
         currentTab,
         setCurrentTab,
+        analyzeMode,
+        setAnalyzeMode,
+        openAnalyzeWorkspace,
         selectedMatchResult,
         setSelectedMatchResult,
         selectedCandidate,
