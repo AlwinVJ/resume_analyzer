@@ -5,8 +5,9 @@ import { historyApi } from '../services/api/historyApi';
 import { resumeApi } from '../services/api/resumeApi';
 import { StatusBadge } from '../components/common/StatusBadge';
 import { EmptyState } from '../components/common/EmptyState';
+import { Button } from '../components/common/Button';
 import { STRONG_MATCH_MIN, MODERATE_MATCH_MIN } from '../utils/verdict';
-import { ArrowRight, ArrowUpRight } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, FileSearch, Users } from 'lucide-react';
 
 function getInitials(label: string): string {
   const parts = label.trim().split(/\s+/).filter(Boolean);
@@ -196,6 +197,75 @@ export const DashboardView: React.FC = () => {
             <span className="text-xs text-charcoal-500 block mt-1">
               {matchItems.length > 0 ? 'Highest full-analysis match' : 'No full analyses yet'}
             </span>
+          </div>
+        </div>
+      </section>
+
+      {/* Quick Analysis Actions */}
+      <section aria-label="Quick Analysis Actions" className="space-y-3">
+        <div className="flex items-baseline justify-between">
+          <p className="text-[10px] font-mono uppercase tracking-[0.14em] text-charcoal-500">
+            Quick Analysis Actions
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Card 1: Resume Analysis */}
+          <div className="bg-[#FDFCF8] rounded-sm border border-ivory-200 p-6 shadow-card hover:border-forest-800/40 hover:shadow-card-hover transition-all flex flex-col justify-between">
+            <div>
+              <div className="w-9 h-9 rounded-sm bg-sage-100/80 border border-sage-200 text-forest-800 flex items-center justify-center mb-4">
+                <FileSearch className="w-4 h-4" />
+              </div>
+              <h2 className="font-serif text-2xl font-normal text-charcoal-900 leading-snug">
+                Resume Analysis
+              </h2>
+              <p className="text-xs sm:text-sm text-charcoal-600 mt-2 leading-relaxed">
+                Upload a candidate&apos;s resume and compare it against target job requirements. Receive detailed alignment scoring, skill overlap, missing skills, and relevant evaluation insights.
+              </p>
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-ivory-200 flex flex-wrap items-center justify-between gap-3">
+              <span className="font-mono text-[11px] text-charcoal-500 tracking-tight">
+                1 Resume + 1 Job Description
+              </span>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => openAnalyzeWorkspace('individual')}
+                rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+              >
+                Start Analysis
+              </Button>
+            </div>
+          </div>
+
+          {/* Card 2: Bulk Candidate Screening */}
+          <div className="bg-[#FDFCF8] rounded-sm border border-ivory-200 p-6 shadow-card hover:border-forest-800/40 hover:shadow-card-hover transition-all flex flex-col justify-between">
+            <div>
+              <div className="w-9 h-9 rounded-sm bg-sage-100/80 border border-sage-200 text-forest-800 flex items-center justify-center mb-4">
+                <Users className="w-4 h-4" />
+              </div>
+              <h2 className="font-serif text-2xl font-normal text-charcoal-900 leading-snug">
+                Bulk Candidate Screening
+              </h2>
+              <p className="text-xs sm:text-sm text-charcoal-600 mt-2 leading-relaxed">
+                Screen multiple candidates simultaneously against a job description. Evaluate candidates, compare their profiles, and review matching scores.
+              </p>
+            </div>
+
+            <div className="mt-6 pt-4 border-t border-ivory-200 flex flex-wrap items-center justify-between gap-3">
+              <span className="font-mono text-[11px] text-charcoal-500 tracking-tight">
+                Multiple Resumes + 1 Job Description
+              </span>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => openAnalyzeWorkspace('bulk')}
+                rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
+              >
+                Start Screening
+              </Button>
+            </div>
           </div>
         </div>
       </section>
