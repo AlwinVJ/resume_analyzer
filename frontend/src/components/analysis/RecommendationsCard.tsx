@@ -13,31 +13,31 @@ export const RecommendationsCard: React.FC<RecommendationsCardProps> = ({
     <Card
       title={
         <div className="flex items-center gap-2">
-          <Lightbulb className="w-4 h-4 text-amber-500" />
-          <span>Actionable Resume Improvement Recommendations</span>
+          <Lightbulb className="w-4 h-4 text-forest-800" />
+          <span>Actionable Recommendations</span>
         </div>
       }
-      subtitle="Data-driven suggestions to optimize resume keyword alignment and ATS match score"
+      subtitle="Targeted suggestions grounded in detected skill and qualification gaps"
     >
       <div className="space-y-3">
         {recommendations && recommendations.length > 0 ? (
           recommendations.map((rec, idx) => (
             <div
               key={idx}
-              className="flex items-start gap-3 p-3 rounded-lg bg-slate-50 border border-slate-200/70 text-xs text-slate-700 leading-relaxed hover:bg-slate-100/60 transition-colors"
+              className="flex items-start gap-3 p-3.5 rounded-sm bg-ivory-50 border border-ivory-200 text-xs text-charcoal-800 leading-relaxed"
             >
-              <div className="w-5 h-5 rounded-full bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0 font-bold text-[11px] mt-0.5">
+              <div className="w-5 h-5 rounded-sm bg-sage-100 text-forest-800 font-mono flex items-center justify-center shrink-0 font-semibold text-[11px] mt-0.5">
                 {idx + 1}
               </div>
               <div className="flex-1">
-                <p className="font-medium text-slate-800">{rec}</p>
+                <p className="font-medium text-charcoal-900">{rec}</p>
               </div>
-              <ArrowRight className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-1" />
+              <ArrowRight className="w-3.5 h-3.5 text-charcoal-400 shrink-0 mt-0.5" />
             </div>
           ))
         ) : (
-          <div className="p-3 text-xs text-slate-500 italic">
-            <span>No recommendations were generated for this analysis.</span>
+          <div className="p-3 text-xs text-charcoal-500 italic">
+            No recommendations were generated for this analysis.
           </div>
         )}
       </div>

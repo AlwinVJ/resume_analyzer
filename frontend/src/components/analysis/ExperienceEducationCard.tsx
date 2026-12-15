@@ -25,11 +25,9 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
 }) => {
   const [showAllQualifications, setShowAllQualifications] = useState(false);
 
-  // Experience calculation
   const months = monthsFromResult({ experience, experience_years: experienceYears });
   const levelText = experienceLevel(months);
 
-  // Education calculation
   const qualifications = education?.qualifications || [];
   const highestQualification = getHighestQualification(qualifications);
   const otherQualifications = qualifications.filter((q) => q !== highestQualification);
@@ -41,11 +39,11 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
 
   return (
     <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-      {/* Experience Evaluation Card */}
+      {/* Experience */}
       <Card
         title={
           <div className="flex items-center gap-2">
-            <Briefcase className="w-4 h-4 text-blue-600" />
+            <Briefcase className="w-4 h-4 text-forest-800" />
             <span>Experience Analysis</span>
           </div>
         }
@@ -56,65 +54,65 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
         }
       >
         <div className="space-y-4">
-          {/* Total Experience Row */}
-          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-100">
+          <div className="p-3.5 bg-ivory-50 rounded-sm border border-ivory-200">
             <div className="flex items-start gap-2.5">
-              <Calendar className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+              <Calendar className="w-4 h-4 text-charcoal-400 shrink-0 mt-0.5" />
               <div className="flex-1">
-                <span className="text-xs text-slate-500 block">Total Experience</span>
+                <span className="text-[10px] font-mono uppercase tracking-wider text-charcoal-500 block">
+                  Total Experience
+                </span>
                 {months !== null ? (
                   <div>
-                    <span className="text-sm font-semibold text-slate-900">
+                    <span className="text-sm font-semibold text-charcoal-900">
                       {formatDuration(months)}
                     </span>
                     {experience?.internship_months && experience.internship_months > 0 ? (
-                      <span className="text-[11px] text-slate-400 block mt-0.5">
+                      <span className="text-[11px] text-charcoal-500 block mt-0.5">
                         + {experience.internship_months}{' '}
                         {experience.internship_months === 1 ? 'month' : 'months'} of internships (not included)
                       </span>
                     ) : null}
                     {experience?.roles_without_dates && experience.roles_without_dates > 0 ? (
-                      <span className="text-[11px] text-slate-400 block mt-0.5">
+                      <span className="text-[11px] text-charcoal-500 block mt-0.5">
                         {experience.roles_without_dates}{' '}
                         {experience.roles_without_dates === 1 ? 'role' : 'roles'} without dates were not counted
                       </span>
                     ) : null}
                   </div>
                 ) : (
-                  <span className="text-xs text-slate-400 font-normal">Not found in resume</span>
+                  <span className="text-xs text-charcoal-400">Not found in resume</span>
                 )}
               </div>
             </div>
           </div>
 
-          <div className="text-xs text-slate-600 space-y-2.5 leading-relaxed">
-            {/* Experience Level */}
-            <div className="flex items-center justify-between text-slate-500 py-1.5 border-b border-slate-100">
-              <span>Experience Level:</span>
-              <span className="font-medium text-slate-800">
-                {levelText || <span className="text-slate-400 font-normal">Not determined</span>}
+          <div className="text-xs text-charcoal-600 space-y-2.5 leading-relaxed">
+            <div className="flex items-center justify-between py-1.5 border-b border-ivory-200">
+              <span className="text-charcoal-500">Experience Level</span>
+              <span className="font-medium text-charcoal-900">
+                {levelText || <span className="text-charcoal-400 font-normal">Not determined</span>}
               </span>
             </div>
 
-            {/* Experience Compatibility */}
             <div className="py-1.5">
-              <div className="flex items-center justify-between text-slate-500">
-                <span>Experience Compatibility:</span>
+              <div className="flex items-center justify-between">
+                <span className="text-charcoal-500">Experience Compatibility</span>
                 <div>
                   {experience?.compatibility ? (
                     <CompatibilityBadge level={experience.compatibility} size="sm" />
-                  ) : experience?.required_min_years === null && experience?.compatibility === null ? (
-                    <span className="text-slate-400 font-normal">No experience requirement in job description</span>
+                  ) : experience?.required_min_years === null &&
+                    experience?.compatibility === null ? (
+                    <span className="text-charcoal-400">No experience requirement in job description</span>
                   ) : (
-                    <span className="text-slate-400 font-normal">Not evaluated</span>
+                    <span className="text-charcoal-400">Not evaluated</span>
                   )}
                 </div>
               </div>
 
               {experience?.compatibility && (
-                <div className="mt-2 text-[11px] text-slate-500 space-y-1 bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                <div className="mt-2.5 text-[11px] text-charcoal-600 space-y-1 bg-ivory-50 p-3 rounded-sm border border-ivory-200">
                   {(experience.required_min_years != null || experience.relevant_months != null) && (
-                    <div className="font-mono text-slate-700">
+                    <div className="font-mono text-charcoal-800">
                       {experience.required_min_years != null
                         ? `Required: ${experience.required_min_years}+ years`
                         : 'No requirement specified'}
@@ -125,7 +123,7 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
                     </div>
                   )}
                   {experience.basis && (
-                    <div className="text-slate-500 italic">{experience.basis}</div>
+                    <div className="text-charcoal-500 italic">{experience.basis}</div>
                   )}
                 </div>
               )}
@@ -134,11 +132,11 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
         </div>
       </Card>
 
-      {/* Education Evaluation Card */}
+      {/* Education */}
       <Card
         title={
           <div className="flex items-center gap-2">
-            <GraduationCap className="w-4 h-4 text-purple-600" />
+            <GraduationCap className="w-4 h-4 text-forest-800" />
             <span>Education Analysis</span>
           </div>
         }
@@ -149,19 +147,20 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
         }
       >
         <div className="space-y-4">
-          {/* Identified Qualification Row */}
-          <div className="p-3.5 bg-slate-50 rounded-lg border border-slate-100">
+          <div className="p-3.5 bg-ivory-50 rounded-sm border border-ivory-200">
             <div className="flex items-start gap-2.5">
-              <Award className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
+              <Award className="w-4 h-4 text-charcoal-400 shrink-0 mt-0.5" />
               <div className="flex-1">
-                <span className="text-xs text-slate-500 block">Identified Qualification(s)</span>
+                <span className="text-[10px] font-mono uppercase tracking-wider text-charcoal-500 block">
+                  Identified Qualification(s)
+                </span>
                 {highestQualification ? (
                   <div>
-                    <span className="text-sm font-semibold text-slate-900 block">
+                    <span className="text-sm font-semibold text-charcoal-900 block mt-0.5">
                       {highestQualification.degree_raw}
                     </span>
                     {(highestQualification.institution || highestQualification.year) && (
-                      <span className="text-[11px] text-slate-500 block mt-0.5">
+                      <span className="text-[11px] text-charcoal-500 block mt-0.5">
                         {[highestQualification.institution, highestQualification.year]
                           .filter(Boolean)
                           .join(' · ')}
@@ -173,7 +172,7 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
                         <button
                           type="button"
                           onClick={() => setShowAllQualifications((prev) => !prev)}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-purple-700 hover:text-purple-900"
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-forest-800 hover:underline"
                         >
                           <span>
                             {showAllQualifications
@@ -188,12 +187,12 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
                         </button>
 
                         {showAllQualifications && (
-                          <div className="mt-1.5 space-y-1.5 pl-2 border-l-2 border-purple-200">
+                          <div className="mt-2 space-y-1.5 pl-2.5 border-l-2 border-sage-200">
                             {otherQualifications.map((q, idx) => (
-                              <div key={idx} className="text-xs text-slate-700">
+                              <div key={idx} className="text-xs text-charcoal-800">
                                 <span className="font-medium">{q.degree_raw}</span>
                                 {(q.institution || q.year) && (
-                                  <span className="text-[11px] text-slate-400 block">
+                                  <span className="text-[11px] text-charcoal-500 block">
                                     {[q.institution, q.year].filter(Boolean).join(' · ')}
                                   </span>
                                 )}
@@ -205,55 +204,49 @@ export const ExperienceEducationCard: React.FC<ExperienceEducationCardProps> = (
                     )}
                   </div>
                 ) : displayLegacyEducation ? (
-                  <span className="text-sm font-semibold text-slate-900 block">
+                  <span className="text-sm font-semibold text-charcoal-900 block mt-0.5">
                     {displayLegacyEducation}
                   </span>
                 ) : (
-                  <span className="text-xs text-slate-400 font-normal">
-                    No qualification found in resume
-                  </span>
+                  <span className="text-xs text-charcoal-400">No qualification found in resume</span>
                 )}
-                <span className="text-[11px] text-slate-400 block mt-1.5">
+                <span className="text-[11px] text-charcoal-400 block mt-1.5">
                   As stated in the resume (not independently verified).
                 </span>
               </div>
             </div>
           </div>
 
-          <div className="text-xs text-slate-600 space-y-2.5 leading-relaxed">
-            {/* Job Requirement */}
-            <div className="flex items-start justify-between text-slate-500 py-1.5 border-b border-slate-100 gap-4">
-              <span className="shrink-0">Job Requirement:</span>
-              <span className="font-medium text-slate-800 text-right">
+          <div className="text-xs text-charcoal-600 space-y-2.5 leading-relaxed">
+            <div className="flex items-start justify-between py-1.5 border-b border-ivory-200 gap-4">
+              <span className="shrink-0 text-charcoal-500">Job Requirement</span>
+              <span className="font-medium text-charcoal-900 text-right">
                 {education?.required && education.required.length > 0 ? (
                   education.required.join('; ')
                 ) : (
-                  <span className="text-slate-400 font-normal">
+                  <span className="text-charcoal-400 font-normal">
                     No education requirement in job description
                   </span>
                 )}
               </span>
             </div>
 
-            {/* Education Compatibility */}
             <div className="py-1.5">
-              <div className="flex items-center justify-between text-slate-500">
-                <span>Education Compatibility:</span>
+              <div className="flex items-center justify-between">
+                <span className="text-charcoal-500">Education Compatibility</span>
                 <div>
                   {education?.compatibility ? (
                     <CompatibilityBadge level={education.compatibility} size="sm" />
                   ) : education?.required && education.required.length === 0 ? (
-                    <span className="text-slate-400 font-normal">
-                      Not applicable (no requirement)
-                    </span>
+                    <span className="text-charcoal-400">Not applicable (no requirement)</span>
                   ) : (
-                    <span className="text-slate-400 font-normal">Not evaluated</span>
+                    <span className="text-charcoal-400">Not evaluated</span>
                   )}
                 </div>
               </div>
 
               {education?.basis && (
-                <div className="mt-2 text-[11px] text-slate-500 italic bg-slate-50 p-2.5 rounded-lg border border-slate-100">
+                <div className="mt-2.5 text-[11px] text-charcoal-600 italic bg-ivory-50 p-3 rounded-sm border border-ivory-200">
                   {education.basis}
                 </div>
               )}

@@ -1,7 +1,6 @@
 import React from 'react';
 import { cn } from '../../utils/cn';
 import { MatchVerdict } from '../../types';
-import { CheckCircle2, AlertCircle, XCircle } from 'lucide-react';
 
 export interface StatusBadgeProps {
   verdict?: MatchVerdict | string | null;
@@ -22,41 +21,46 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
 
   const normalized = verdict.toLowerCase();
 
-  const isStrong = normalized.includes('strong') || normalized.includes('high') || normalized.includes('satisfied');
-  const isModerate = normalized.includes('moderate') || normalized.includes('medium') || normalized.includes('partial');
-  // else weak/low/mismatch
+  const isStrong =
+    normalized.includes('strong') ||
+    normalized.includes('high') ||
+    normalized.includes('satisfied');
+  const isModerate =
+    normalized.includes('moderate') ||
+    normalized.includes('medium') ||
+    normalized.includes('partial');
 
   const getStyles = () => {
     if (isStrong) {
       return {
-        bg: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
-        icon: <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />,
+        badge: 'bg-forest-800 text-ivory-50 border-forest-800',
+        dot: 'bg-emerald-300',
       };
     }
     if (isModerate) {
       return {
-        bg: 'bg-amber-50 text-amber-700 border-amber-200/80',
-        icon: <AlertCircle className="w-3.5 h-3.5 text-amber-600" />,
+        badge: 'bg-sage-100 text-forest-800 border-sage-200',
+        dot: 'bg-forest-600',
       };
     }
     return {
-      bg: 'bg-rose-50 text-rose-700 border-rose-200/80',
-      icon: <XCircle className="w-3.5 h-3.5 text-rose-600" />,
+      badge: 'bg-ivory-100 text-charcoal-700 border-ivory-300',
+      dot: 'bg-terracotta-600',
     };
   };
 
-  const { bg, icon } = getStyles();
+  const { badge, dot } = getStyles();
 
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 font-medium border rounded-full select-none',
-        size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
-        bg,
+        'inline-flex items-center gap-1.5 font-mono uppercase tracking-[0.08em] font-medium border rounded-sm select-none whitespace-nowrap',
+        size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-1 text-[10px]',
+        badge,
         className
       )}
     >
-      {showIcon && icon}
+      {showIcon && <span className={cn('w-1.5 h-1.5 rounded-full shrink-0', dot)} />}
       <span>{verdict}</span>
     </span>
   );

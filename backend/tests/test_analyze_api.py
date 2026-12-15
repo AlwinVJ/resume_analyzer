@@ -140,3 +140,54 @@ def test_unexpected_errors_become_500_json_with_cors(llm, monkeypatch):
                            data={"job_description": JD_TEXT}, headers={"Origin": "http://localhost:3000"})
     assert response.status_code == 500 and response.json()["error_code"] == "INTERNAL_ERROR"
     assert response.headers["access-control-allow-origin"] == "http://localhost:3000"
+
+
+def test_analyze_same_resume_different_jds_keep_distinct_job_associations(llm):
+    frontend_jd_text = (
+        "Frontend Engineer\n"
+        "We need 2+ years building React and TypeScript applications.\n"
+        "Required: React, TypeScript, CSS.\n"
+        "Education: Bachelor's in Computer Science."
+    )
+    frontend_jd_json = {
+        "job_title": "Frontend Engineer",
+        "experience_required": {"min": 2, "max": None},
+        "required_skills": ["React", "TypeScript", "CSS"],
+        "preferred_skills": [],
+        "education": ["Bachelor's in Computer Science"],
+    }
+
+    base_answer = llm._answer
+
+    def routed_answer(prompt: str) -> str:
+        if "<job_description>" in prompt and "Frontend Engineer" in prompt:
+            llm.calls["jd"] += 1
+            import json
+            return json.dumps(frontend_jd_json)
+        if "unmatched skills" in prompt and "react" in prompt.lower():
+            import json
+            return json.dumps({
+                "verifications": [
+                    {"skill": "react", "status": "missing"},
+                    {"skill": "typescript", "status": "missing"},
+                    {"skill": "css", "status": "missing"},
+                ]
+            })
+        return base_answer(prompt)
+
+    llm.handler = routed_answer
+
+    res_frontend = post(path=ALEX, jd=frontend_jd_text)
+    assert res_frontend.status_code == 200, res_frontend.text
+    frontend_body = res_frontend.json()
+    assert frontend_body["job_title"] == "Frontend Engineer"
+    assert frontend_body["candidate_name"] == "Alex Mercer"
+    assert "react" in [s["skill"] for s in frontend_body["skill_gap"]["missing_skills"]]
+
+    res_ml = post(path=ALEX, jd=JD_TEXT)
+    assert res_ml.status_code == 200, res_ml.text
+    ml_body = res_ml.json()
+    assert ml_body["job_title"] == "Machine Learning Engineer"
+    assert ml_body["candidate_name"] == "Alex Mercer"
+    assert "python" in ml_body["skill_gap"]["matched_skills"]
+    assert ml_body["final_score"] != frontend_body["final_score"]

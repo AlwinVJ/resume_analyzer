@@ -22,21 +22,21 @@ export const Card: React.FC<CardProps> = ({
   return (
     <div
       className={cn(
-        'bg-white rounded-xl border border-slate-200 shadow-xs transition-shadow hover:shadow-card',
+        'bg-[#FDFCF8] rounded-sm border border-ivory-200 shadow-card transition-colors',
         className
       )}
       {...props}
     >
       {(title || action || subtitle) && (
-        <div className="flex items-start justify-between p-5 border-b border-slate-100">
-          <div>
+        <div className="flex items-start justify-between px-5 py-4 border-b border-ivory-200">
+          <div className="min-w-0">
             {title && (
-              <h3 className="text-base font-semibold text-slate-900 leading-snug">
+              <h3 className="font-serif text-lg font-medium text-charcoal-900 leading-snug">
                 {title}
               </h3>
             )}
             {subtitle && (
-              <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
+              <p className="text-xs text-charcoal-500 mt-0.5 leading-relaxed">{subtitle}</p>
             )}
           </div>
           {action && <div className="ml-4 shrink-0">{action}</div>}
@@ -46,7 +46,7 @@ export const Card: React.FC<CardProps> = ({
       <div className={cn(noPadding ? 'p-0' : 'p-5')}>{children}</div>
 
       {footer && (
-        <div className="px-5 py-3.5 bg-slate-50/70 border-t border-slate-100 rounded-b-xl text-xs text-slate-600">
+        <div className="px-5 py-3 bg-ivory-100/60 border-t border-ivory-200 text-xs text-charcoal-600">
           {footer}
         </div>
       )}

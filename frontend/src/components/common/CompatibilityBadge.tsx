@@ -20,7 +20,7 @@ export const CompatibilityBadge: React.FC<CompatibilityBadgeProps> = ({
   if (!level || level === 'Not evaluated') {
     if (plainTextIfNull) {
       return (
-        <span className={cn('text-slate-400 font-normal', size === 'sm' ? 'text-xs' : 'text-sm', className)}>
+        <span className={cn('text-charcoal-400 font-normal', size === 'sm' ? 'text-xs' : 'text-sm', className)}>
           {fallbackText}
         </span>
       );
@@ -28,8 +28,8 @@ export const CompatibilityBadge: React.FC<CompatibilityBadgeProps> = ({
     return (
       <span
         className={cn(
-          'inline-flex items-center font-medium border rounded-full select-none bg-slate-50 text-slate-500 border-slate-200/80',
-          size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
+          'inline-flex items-center font-mono uppercase tracking-[0.06em] font-medium border rounded-sm select-none bg-ivory-100 text-charcoal-500 border-ivory-200',
+          size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]',
           className
         )}
       >
@@ -40,20 +40,20 @@ export const CompatibilityBadge: React.FC<CompatibilityBadgeProps> = ({
 
   const normalized = level.toLowerCase().trim();
 
-  let styles = 'bg-slate-50 text-slate-600 border-slate-200/80';
+  let styles = 'bg-ivory-100 text-charcoal-700 border-ivory-200';
   if (normalized === 'high' || normalized === 'exceeds' || normalized === 'meets') {
-    styles = 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
+    styles = 'bg-sage-100 text-forest-800 border-sage-200';
   } else if (normalized === 'medium' || normalized === 'partially meets') {
-    styles = 'bg-amber-50 text-amber-700 border-amber-200/80';
+    styles = 'bg-terracotta-50 text-terracotta-700 border-terracotta-200';
   } else if (normalized === 'low' || normalized === 'does not meet') {
-    styles = 'bg-rose-50 text-rose-700 border-rose-200/80';
+    styles = 'bg-rose-50 text-rose-800 border-rose-200';
   }
 
   return (
     <span
       className={cn(
-        'inline-flex items-center font-medium border rounded-full select-none',
-        size === 'sm' ? 'px-2 py-0.5 text-[11px]' : 'px-2.5 py-1 text-xs',
+        'inline-flex items-center font-mono uppercase tracking-[0.06em] font-medium border rounded-sm select-none',
+        size === 'sm' ? 'px-2 py-0.5 text-[10px]' : 'px-2.5 py-0.5 text-[11px]',
         styles,
         className
       )}

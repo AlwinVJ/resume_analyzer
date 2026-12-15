@@ -13,11 +13,11 @@ export const EvidenceViewerCard: React.FC<EvidenceViewerCardProps> = ({ evidence
     <Card
       title={
         <div className="flex items-center gap-2">
-          <Quote className="w-4 h-4 text-indigo-600" />
-          <span>Grounded Evidence & Citations</span>
+          <Quote className="w-4 h-4 text-forest-800" />
+          <span>Grounded Evidence &amp; Citations</span>
         </div>
       }
-      subtitle="Excerpts retrieved directly from resume sections to back up scoring decisions"
+      subtitle="Excerpts retrieved directly from resume sections to substantiate scoring"
     >
       <div className="space-y-3">
         {evidence && evidence.length > 0 ? (
@@ -27,40 +27,42 @@ export const EvidenceViewerCard: React.FC<EvidenceViewerCardProps> = ({ evidence
               <div
                 key={idx}
                 className={cn(
-                  'p-3.5 rounded-lg border text-xs leading-relaxed transition-colors',
+                  'p-3.5 rounded-sm border text-xs leading-relaxed',
                   isMatch
-                    ? 'bg-blue-50/60 border-blue-200/80 text-blue-950'
-                    : 'bg-amber-50/60 border-amber-200/80 text-amber-950'
+                    ? 'bg-sage-50 border-sage-200 text-charcoal-900'
+                    : 'bg-terracotta-50 border-terracotta-200 text-charcoal-900'
                 )}
               >
                 <div className="flex items-center justify-between mb-1.5">
-                  <div className="flex items-center gap-1.5 font-semibold">
+                  <div className="flex items-center gap-1.5 font-medium">
                     {isMatch ? (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                      <CheckCircle2 className="w-3.5 h-3.5 text-forest-700 shrink-0" />
                     ) : (
-                      <AlertCircle className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <AlertCircle className="w-3.5 h-3.5 text-terracotta-600 shrink-0" />
                     )}
                     <span className="capitalize">{item.section || 'Resume Text'}</span>
                   </div>
                   <span
                     className={cn(
-                      'text-[10px] font-mono px-1.5 py-0.5 rounded font-medium uppercase',
+                      'text-[10px] font-mono px-1.5 py-0.5 rounded-sm uppercase tracking-wider',
                       isMatch
-                        ? 'bg-blue-100 text-blue-700'
-                        : 'bg-amber-100 text-amber-700'
+                        ? 'bg-sage-100 text-forest-800'
+                        : 'bg-terracotta-100 text-terracotta-700'
                     )}
                   >
                     {isMatch ? 'Matched Evidence' : 'Gap Note'}
                   </span>
                 </div>
-                <p className="italic font-serif text-slate-800">
-                  "{item.quote}"
+                <p className="italic font-serif text-sm text-charcoal-800">
+                  &ldquo;{item.quote}&rdquo;
                 </p>
               </div>
             );
           })
         ) : (
-          <p className="text-xs text-slate-400 italic">No specific text citations available for this run.</p>
+          <p className="text-xs text-charcoal-400 italic">
+            No specific text citations available for this run.
+          </p>
         )}
       </div>
     </Card>

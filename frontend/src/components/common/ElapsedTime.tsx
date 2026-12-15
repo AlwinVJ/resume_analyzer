@@ -24,15 +24,15 @@ export const ElapsedTime: React.FC<ElapsedTimeProps> = ({
   }, []);
 
   return (
-    <p className={cn('text-xs text-slate-500 mt-2 font-mono', className)}>
+    <p className={cn('text-xs text-charcoal-500 mt-2 font-mono', className)}>
       <span>{prefix} </span>
       {fileName && (
         <>
-          <span className="font-semibold text-slate-700 italic">{fileName}</span>
+          <span className="font-semibold text-charcoal-800">{fileName}</span>
           <span> · </span>
         </>
       )}
-      <span>{seconds} s elapsed</span>
+      <span>{seconds}s elapsed</span>
     </p>
   );
 };

@@ -2,10 +2,34 @@
 @tailwind components;
 @tailwind utilities;
 
+:root {
+  --bg-canvas: #f6f4ec;
+  --bg-sidebar: #f3f0e6;
+  --bg-surface: #fdfcf8;
+  --bg-muted: #efece2;
+  --border-subtle: #e2ded2;
+  --border-strong: #1b1e1b;
+  --brand-primary: #0e2f1e;
+  --brand-sage: #dce7df;
+  --ink-primary: #1b1e1b;
+  --ink-secondary: #5c615a;
+}
+
 @layer base {
   body {
-    @apply bg-slate-50 text-slate-900 font-sans antialiased;
+    background-color: var(--bg-canvas);
+    color: var(--ink-primary);
+    @apply font-sans antialiased;
   }
+
+  h1, h2 {
+    @apply font-serif;
+  }
+}
+
+/* Editorial structural rule */
+.editorial-rule {
+  border-top: 1.5px solid #1b1e1b;
 }
 
 /* Custom scrollbars */
@@ -19,10 +43,10 @@
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: #d4cfc0;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+  background: #969a91;
 }
