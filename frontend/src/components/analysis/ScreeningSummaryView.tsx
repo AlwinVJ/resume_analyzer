@@ -312,14 +312,16 @@ export const ScreeningSummaryView: React.FC<ScreeningSummaryViewProps> = ({
               Screening Summary
             </p>
             <h1 className="font-serif text-3xl sm:text-4xl font-normal text-charcoal-900 tracking-tight mt-1.5">
-              {candidate.candidate_name}
+              {candidate.candidate_name || candidate.file_name}
             </h1>
             <span className="font-mono text-charcoal-600 bg-ivory-100 border border-ivory-200 px-2 py-0.5 rounded-sm text-[11px] inline-block mt-2">
               {candidate.file_name}
             </span>
           </div>
 
-          {candidate.verdict && <StatusBadge verdict={candidate.verdict} size="md" />}
+          <div className="flex items-center gap-2">
+            {candidate.verdict && <StatusBadge verdict={candidate.verdict} size="md" />}
+          </div>
         </div>
       </div>
 
@@ -408,11 +410,11 @@ export const ScreeningSummaryView: React.FC<ScreeningSummaryViewProps> = ({
           <div>
             <h4 className="text-[10px] font-mono text-forest-800 uppercase tracking-[0.12em] mb-2 flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-forest-700" />
-              Matched Skills ({candidate.matched_skills.length})
+              Matched Skills ({(candidate.matched_skills || []).length})
             </h4>
-            {candidate.matched_skills.length > 0 ? (
+            {(candidate.matched_skills || []).length > 0 ? (
               <div className="flex flex-wrap gap-2">
-                {candidate.matched_skills.map((skill, idx) => (
+                {(candidate.matched_skills || []).map((skill, idx) => (
                   <SkillBadge key={idx} name={skill} type="matched" />
                 ))}
               </div>
@@ -421,14 +423,14 @@ export const ScreeningSummaryView: React.FC<ScreeningSummaryViewProps> = ({
             )}
           </div>
 
-          {candidate.missing_skills.length > 0 && (
+          {(candidate.missing_skills || []).length > 0 && (
             <div className="pt-3 border-t border-ivory-200">
               <h4 className="text-[10px] font-mono text-terracotta-700 uppercase tracking-[0.12em] mb-2 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-terracotta-500" />
-                Missing Requirement Gaps ({candidate.missing_skills.length})
+                Missing Requirement Gaps ({(candidate.missing_skills || []).length})
               </h4>
               <div className="flex flex-wrap gap-2">
-                {candidate.missing_skills.map((skill, idx) => (
+                {(candidate.missing_skills || []).map((skill, idx) => (
                   <SkillBadge key={idx} name={skill} type="missing-required" />
                 ))}
               </div>

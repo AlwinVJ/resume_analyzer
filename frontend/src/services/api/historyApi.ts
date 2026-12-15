@@ -3,6 +3,14 @@ import { AnalysisHistoryItem } from '../../types';
 
 const STORAGE_KEY = 'resume_analyzer_history_v1';
 
+function sanitizeHistoryList(data: unknown): AnalysisHistoryItem[] {
+  if (!Array.isArray(data)) return [];
+  return data.filter(
+    (item): item is AnalysisHistoryItem =>
+      typeof item === 'object' && item !== null && typeof (item as { id?: unknown }).id === 'string'
+  );
+}
+
 export const historyApi = {
   /**
    * Fetch all saved analysis records
@@ -12,7 +20,7 @@ export const historyApi = {
     try {
       const response = await apiClient.get<AnalysisHistoryItem[]>('/history');
       if (Array.isArray(response)) {
-        return response;
+        return sanitizeHistoryList(response);
       }
     } catch {
       // Backend history endpoint unavailable; fallback to local storage
@@ -59,9 +67,13 @@ export const historyApi = {
       // Backend history not yet implemented
     }
 
-    const current = this.getLocalHistory();
-    const updated = current.filter((x) => x.id !== id);
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    try {
+      const current = this.getLocalHistory();
+      const updated = current.filter((x) => x.id !== id);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+    } catch (err) {
+      console.warn('Failed to delete local history item:', err);
+    }
   },
 
   /**
@@ -73,14 +85,18 @@ export const historyApi = {
     } catch {
       // Backend history not yet implemented
     }
-    localStorage.removeItem(STORAGE_KEY);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch (err) {
+      console.warn('Failed to clear local history storage:', err);
+    }
   },
 
   getLocalHistory(): AnalysisHistoryItem[] {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       if (!raw) return [];
-      return JSON.parse(raw);
+      return sanitizeHistoryList(JSON.parse(raw));
     } catch {
       return [];
     }

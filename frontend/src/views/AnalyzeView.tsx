@@ -684,10 +684,10 @@ export const AnalyzeView: React.FC = () => {
                 ? 'Evaluating resume against job description...'
                 : 'Screening candidate pool against job description...'}
             </p>
-            <p className="text-xs text-charcoal-500 mt-1 max-w-md">
+            <p className="text-xs text-charcoal-500 mt-1 max-w-md leading-relaxed">
               {analyzeMode === 'individual'
-                ? 'Extracting skills, experience timeline, education, and matching evidence.'
-                : 'Ranking indexed pool resumes by semantic alignment and skill coverage.'}
+                ? 'Extracting skills, experience timeline, education, and matching evidence. First request after inactivity may take 30–60s while the backend wakes up and initializes AI models.'
+                : 'Ranking indexed pool resumes by semantic alignment and skill coverage. First request after inactivity may take 30–60s while the backend wakes up and initializes AI models.'}
             </p>
             <ElapsedTime
               fileName={analyzeMode === 'individual' ? resumeFile?.name : undefined}

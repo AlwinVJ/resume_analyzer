@@ -172,7 +172,7 @@ export const HistorySessionView: React.FC = () => {
             {isRelevanceSession ? (
               <div className="flex flex-col items-end">
                 <span className="font-serif text-2xl text-charcoal-900">
-                  Top relevance {selectedHistorySession.score}
+                  Top relevance {typeof selectedHistorySession.score === 'number' ? selectedHistorySession.score : '—'}
                 </span>
                 <span className="text-[10px] font-mono text-charcoal-500 uppercase tracking-[0.12em] mt-0.5">
                   Candidate Pool Pre-Screen
@@ -185,8 +185,14 @@ export const HistorySessionView: React.FC = () => {
                 )}
                 <div className="flex flex-col items-end">
                   <span className="font-serif text-3xl text-charcoal-900">
-                    {selectedHistorySession.score}
-                    <span className="text-base font-sans text-charcoal-400">%</span>
+                    {typeof selectedHistorySession.score === 'number' ? (
+                      <>
+                        {selectedHistorySession.score}
+                        <span className="text-base font-sans text-charcoal-400">%</span>
+                      </>
+                    ) : (
+                      '—'
+                    )}
                   </span>
                   <span className="text-[10px] font-mono text-charcoal-500 uppercase tracking-[0.12em]">
                     {isBulk ? 'Average score' : 'Match score'}

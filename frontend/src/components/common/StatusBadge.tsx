@@ -3,7 +3,7 @@ import { cn } from '../../utils/cn';
 import { MatchVerdict } from '../../types';
 
 export interface StatusBadgeProps {
-  verdict: MatchVerdict | string;
+  verdict?: MatchVerdict | string | null;
   size?: 'sm' | 'md';
   showIcon?: boolean;
   className?: string;
@@ -15,6 +15,10 @@ export const StatusBadge: React.FC<StatusBadgeProps> = ({
   showIcon = true,
   className,
 }) => {
+  if (!verdict || typeof verdict !== 'string') {
+    return null;
+  }
+
   const normalized = verdict.toLowerCase();
 
   const isStrong =

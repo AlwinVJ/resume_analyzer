@@ -103,7 +103,9 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
             } gap-5`}
           >
             {candidates.map((cand) => {
-              const candRelevance = cand.relevance ?? cand.score;
+              const matchedSkills = cand.matched_skills || [];
+              const missingSkills = cand.missing_skills || [];
+              const candRelevance = cand.relevance ?? cand.score ?? 0;
               const isHighest =
                 isRelevance && cand.resume_id === topPick.resume_id && candidates.length > 1;
 
@@ -128,7 +130,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                       </span>
                     </div>
                     <h4 className="font-serif text-lg font-medium text-charcoal-900">
-                      {cand.candidate_name}
+                      {cand.candidate_name || cand.file_name}
                     </h4>
                     <span className="text-[11px] text-charcoal-500 font-mono block truncate mt-0.5">
                       {cand.file_name}
@@ -150,7 +152,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                     </div>
                   ) : (
                     <div className="py-2 flex justify-center">
-                      <ScoreGauge score={cand.score} size="sm" showVerdict={false} />
+                      <ScoreGauge score={cand.score ?? 0} size="sm" showVerdict={false} />
                     </div>
                   )}
 
@@ -182,7 +184,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                           Matched Skills
                         </span>
                         <span className="font-mono font-medium text-forest-800">
-                          {cand.matched_skills.length}
+                          {matchedSkills.length}
                         </span>
                       </div>
 
@@ -192,7 +194,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                           Missing Skills
                         </span>
                         <span className="font-mono font-medium text-terracotta-700">
-                          {cand.missing_skills.length}
+                          {missingSkills.length}
                         </span>
                       </div>
                     </div>
@@ -224,7 +226,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                           Matched Skills
                         </span>
                         <span className="font-mono font-medium text-forest-800">
-                          {cand.matched_skills.length}
+                          {matchedSkills.length}
                         </span>
                       </div>
 
@@ -234,7 +236,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                           Skill Gaps
                         </span>
                         <span className="font-mono font-medium text-terracotta-700">
-                          {cand.missing_skills.length}
+                          {missingSkills.length}
                         </span>
                       </div>
 
@@ -258,7 +260,7 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                       Matched Skills Preview
                     </span>
                     <div className="flex flex-wrap gap-1 max-h-20 overflow-y-auto">
-                      {cand.matched_skills.slice(0, 4).map((skill, idx) => (
+                      {matchedSkills.slice(0, 4).map((skill, idx) => (
                         <span
                           key={idx}
                           className="text-[10px] font-medium px-2 py-0.5 rounded-sm bg-[#FDFCF8] text-charcoal-800 border border-ivory-200"
@@ -266,12 +268,12 @@ export const CandidateCompareModal: React.FC<CandidateCompareModalProps> = ({
                           {skill}
                         </span>
                       ))}
-                      {cand.matched_skills.length > 4 && (
+                      {matchedSkills.length > 4 && (
                         <span className="text-[10px] font-mono text-charcoal-400 py-0.5">
-                          +{cand.matched_skills.length - 4} more
+                          +{matchedSkills.length - 4} more
                         </span>
                       )}
-                      {cand.matched_skills.length === 0 && (
+                      {matchedSkills.length === 0 && (
                         <span className="text-[10px] text-charcoal-400 italic">None listed</span>
                       )}
                     </div>

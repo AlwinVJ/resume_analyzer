@@ -34,6 +34,11 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
   const maxExp = maxWeights.experience_match || 30;
   const maxEdu = maxWeights.education_match || 10;
 
+  const skillVal = breakdown?.skill_overlap ?? 0;
+  const semanticVal = breakdown?.semantic_similarity ?? 0;
+  const expVal = breakdown?.experience_match ?? 0;
+  const eduVal = breakdown?.education_match ?? 0;
+
   return (
     <Card className="overflow-hidden">
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
@@ -64,29 +69,29 @@ export const ScoreBreakdownCard: React.FC<ScoreBreakdownCardProps> = ({
               <ProgressBar
                 label="Skill Overlap"
                 sublabel={`Max ${maxSkill} pts`}
-                value={Math.round((breakdown.skill_overlap / maxSkill) * 100)}
-                scoreDisplay={`${breakdown.skill_overlap.toFixed(1)} / ${maxSkill}`}
+                value={Math.round((skillVal / maxSkill) * 100)}
+                scoreDisplay={`${skillVal.toFixed(1)} / ${maxSkill}`}
                 color="forest"
               />
               <ProgressBar
                 label="Semantic Similarity"
                 sublabel={`Max ${maxSemantic} pts`}
-                value={Math.round((breakdown.semantic_similarity / maxSemantic) * 100)}
-                scoreDisplay={`${breakdown.semantic_similarity.toFixed(1)} / ${maxSemantic}`}
+                value={Math.round((semanticVal / maxSemantic) * 100)}
+                scoreDisplay={`${semanticVal.toFixed(1)} / ${maxSemantic}`}
                 color="sage"
               />
               <ProgressBar
                 label="Experience Alignment"
                 sublabel={`Max ${maxExp} pts`}
-                value={Math.round((breakdown.experience_match / maxExp) * 100)}
-                scoreDisplay={`${breakdown.experience_match.toFixed(1)} / ${maxExp}`}
+                value={Math.round((expVal / maxExp) * 100)}
+                scoreDisplay={`${expVal.toFixed(1)} / ${maxExp}`}
                 color="forest"
               />
               <ProgressBar
                 label="Education Match"
                 sublabel={`Max ${maxEdu} pts`}
-                value={Math.round((breakdown.education_match / maxEdu) * 100)}
-                scoreDisplay={`${breakdown.education_match.toFixed(1)} / ${maxEdu}`}
+                value={Math.round((eduVal / maxEdu) * 100)}
+                scoreDisplay={`${eduVal.toFixed(1)} / ${maxEdu}`}
                 color="terracotta"
               />
             </div>

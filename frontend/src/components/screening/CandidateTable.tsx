@@ -95,14 +95,14 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
   };
 
   const filteredAndSortedCandidates = useMemo(() => {
-    return candidates
+    const q = searchQuery.toLowerCase();
+    return (candidates || [])
       .map((c, idx) => ({ c, originalIndex: idx }))
       .filter(({ c }) => {
-        const q = searchQuery.toLowerCase();
         const matchesQuery =
-          c.candidate_name.toLowerCase().includes(q) ||
-          c.file_name.toLowerCase().includes(q) ||
-          c.matched_skills.some((s) => s.toLowerCase().includes(q));
+          (c.candidate_name || '').toLowerCase().includes(q) ||
+          (c.file_name || '').toLowerCase().includes(q) ||
+          (c.matched_skills || []).some((s) => (s || '').toLowerCase().includes(q));
 
         if (isRelevance) return matchesQuery;
 
@@ -121,11 +121,11 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
 
         let comp = 0;
         if (sortField === 'score') {
-          const aVal = isRelevance ? (a.relevance ?? a.score) : a.score;
-          const bVal = isRelevance ? (b.relevance ?? b.score) : b.score;
+          const aVal = isRelevance ? (a.relevance ?? a.score ?? 0) : (a.score ?? 0);
+          const bVal = isRelevance ? (b.relevance ?? b.score ?? 0) : (b.score ?? 0);
           comp = aVal - bVal;
         } else if (sortField === 'name') {
-          comp = a.candidate_name.localeCompare(b.candidate_name);
+          comp = (a.candidate_name || '').localeCompare(b.candidate_name || '');
         } else if (sortField === 'experience') {
           const aExp = a.experience_years;
           const bExp = b.experience_years;
@@ -517,7 +517,9 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
 
                 // Match mode row
                 const rankNum = cand.rank ?? index + 1;
-                const totalSkills = cand.matched_skills.length + cand.missing_skills.length;
+                const matchedSkills = cand.matched_skills || [];
+                const missingSkills = cand.missing_skills || [];
+                const totalSkills = matchedSkills.length + missingSkills.length;
 
                 return (
                   <tr
@@ -552,7 +554,7 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
                           onClick={() => onSelectCandidate(cand)}
                           className="font-medium text-charcoal-900 hover:text-forest-800 text-left transition-colors block truncate max-w-[165px]"
                         >
-                          {cand.candidate_name}
+                          {cand.candidate_name || cand.file_name}
                         </button>
                         <div className="text-[11px] font-mono text-charcoal-400 truncate max-w-[165px] mt-0.5">
                           {cand.file_name}
@@ -563,18 +565,18 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
                     <td className="py-4 px-2.5">
                       <div className="flex items-center gap-2">
                         <span className="font-serif text-xl text-charcoal-900 w-7">
-                          {cand.score}
+                          {cand.score ?? 0}
                         </span>
                         <div className="relative w-14 bg-ivory-200 rounded-full h-1.5 overflow-hidden hidden sm:block">
                           <div
                             className={`h-full rounded-full ${
-                              cand.score >= STRONG_MATCH_MIN
+                              (cand.score ?? 0) >= STRONG_MATCH_MIN
                                 ? 'bg-forest-800'
-                                : cand.score >= MODERATE_MATCH_MIN
+                                : (cand.score ?? 0) >= MODERATE_MATCH_MIN
                                 ? 'bg-forest-500'
                                 : 'bg-terracotta-500'
                             }`}
-                            style={{ width: `${Math.min(100, Math.max(0, cand.score))}%` }}
+                            style={{ width: `${Math.min(100, Math.max(0, cand.score ?? 0))}%` }}
                           />
                         </div>
                       </div>
@@ -582,7 +584,7 @@ export const CandidateTable: React.FC<CandidateTableProps> = ({
 
                     <td className="py-4 px-2.5">
                       <span className="font-mono text-xs text-charcoal-800">
-                        {cand.matched_skills.length}/{totalSkills}
+                        {matchedSkills.length}/{totalSkills}
                       </span>
                     </td>
 

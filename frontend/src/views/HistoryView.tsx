@@ -21,7 +21,9 @@ type SortOption = 'newest' | 'score-desc' | 'name-asc';
 export const HistoryView: React.FC = () => {
   const { openAnalyzeWorkspace, openHistorySession } = useApp();
 
-  const [historyItems, setHistoryItems] = useState<AnalysisHistoryItem[]>([]);
+  const [historyItems, setHistoryItems] = useState<AnalysisHistoryItem[]>(() =>
+    historyApi.getLocalHistory()
+  );
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
@@ -36,8 +38,7 @@ export const HistoryView: React.FC = () => {
       const items = await historyApi.getHistory();
       setHistoryItems(Array.isArray(items) ? items : []);
     } catch {
-      setLoadError('Unable to retrieve analysis history.');
-      setHistoryItems([]);
+      setHistoryItems(historyApi.getLocalHistory());
     } finally {
       setIsLoading(false);
     }
@@ -68,9 +69,9 @@ export const HistoryView: React.FC = () => {
     const filtered = historyItems.filter((item) => {
       const matchesSearch =
         !q ||
-        item.candidate_name.toLowerCase().includes(q) ||
-        item.file_name.toLowerCase().includes(q) ||
-        item.job_title.toLowerCase().includes(q);
+        (item.candidate_name || '').toLowerCase().includes(q) ||
+        (item.file_name || '').toLowerCase().includes(q) ||
+        (item.job_title || '').toLowerCase().includes(q);
       const matchesType = filterType === 'all' || item.type === filterType;
       const matchesVerdict = filterVerdict === 'all' || item.verdict === filterVerdict;
       return matchesSearch && matchesType && matchesVerdict;
@@ -78,9 +79,9 @@ export const HistoryView: React.FC = () => {
 
     const sorted = [...filtered];
     if (sortBy === 'score-desc') {
-      sorted.sort((a, b) => b.score - a.score);
+      sorted.sort((a, b) => (b.score ?? 0) - (a.score ?? 0));
     } else if (sortBy === 'name-asc') {
-      sorted.sort((a, b) => a.candidate_name.localeCompare(b.candidate_name));
+      sorted.sort((a, b) => (a.candidate_name || '').localeCompare(b.candidate_name || ''));
     }
     return sorted;
   }, [historyItems, searchQuery, filterType, filterVerdict, sortBy]);
@@ -211,7 +212,7 @@ export const HistoryView: React.FC = () => {
       </div>
 
       {/* History Table */}
-      {isLoading ? (
+      {isLoading && historyItems.length === 0 ? (
         <div className="p-10 bg-[#FDFCF8] border border-ivory-200 rounded-sm flex items-center justify-center gap-3 text-sm text-charcoal-600">
           <Loader2 className="w-4 h-4 animate-spin text-forest-800" />
           <span>Loading history records...</span>

@@ -28,7 +28,9 @@ Thumbs.db
 .env
 
 # Generated index and evaluation caches
-storage/
+/storage/
+/backend/storage/
+backend/.pytest_cache/
 
 *.log
 
@@ -40,4 +42,12 @@ frontend/.vite/
 dist/
 .env.local
 .env.*.local
+**/.env
+**/.env.*
+!.env.example
+!backend/.env.example
+!frontend/.env.example
 *.tsbuildinfo
+
+#Resumes and JD for testing
+/eval/

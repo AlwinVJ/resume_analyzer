@@ -37,6 +37,28 @@ export const DashboardView: React.FC = () => {
   useEffect(() => {
     let active = true;
 
+    const applyHistoryStats = (items: AnalysisHistoryItem[]) => {
+      if (!Array.isArray(items) || items.length === 0) return;
+      const matchesOnly = items.filter(
+        (h) => h.score_type !== 'relevance' && typeof h.score === 'number' && Number.isFinite(h.score)
+      );
+      const totalScore = matchesOnly.reduce((acc, h) => acc + h.score, 0);
+      const topScore =
+        matchesOnly.length > 0 ? Math.max(...matchesOnly.map((h) => h.score)) : 0;
+
+      setMatchItems(matchesOnly);
+      setStats({
+        totalAnalyzed: items.length,
+        totalScreeningSessions: items.filter((h) => h.type === 'bulk').length,
+        averageScore: matchesOnly.length > 0 ? Math.round(totalScore / matchesOnly.length) : 0,
+        topScore,
+        recentAnalyses: items.slice(0, 6),
+      });
+    };
+
+    // Hydrate immediately from local history so UI is responsive even if /history fails
+    applyHistoryStats(historyApi.getLocalHistory());
+
     const loadData = async () => {
       try {
         const [history, pool] = await Promise.allSettled([
@@ -47,27 +69,14 @@ export const DashboardView: React.FC = () => {
         if (!active) return;
 
         if (history.status === 'fulfilled' && Array.isArray(history.value)) {
-          const items = history.value;
-          const matchesOnly = items.filter((h) => h.score_type !== 'relevance');
-          const totalScore = matchesOnly.reduce((acc, h) => acc + h.score, 0);
-          const topScore =
-            matchesOnly.length > 0 ? Math.max(...matchesOnly.map((h) => h.score)) : 0;
-
-          setMatchItems(matchesOnly);
-          setStats({
-            totalAnalyzed: items.length,
-            totalScreeningSessions: items.filter((h) => h.type === 'bulk').length,
-            averageScore: matchesOnly.length > 0 ? Math.round(totalScore / matchesOnly.length) : 0,
-            topScore,
-            recentAnalyses: items.slice(0, 6),
-          });
+          applyHistoryStats(history.value);
         }
 
         if (pool.status === 'fulfilled' && pool.value) {
           setPoolTotal(pool.value.total);
         }
       } catch {
-        // Non-blocking: leave default empty metrics
+        // Keep local or default zero state
       }
     };
 

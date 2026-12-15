@@ -397,7 +397,7 @@ export const BulkScreeningView: React.FC = () => {
               const isFirst = idx === 0;
               const rankLabel = `RANK ${String(cand.rank ?? idx + 1).padStart(2, '0')}`;
               const displayScore = isRelevance ? (cand.relevance ?? cand.score) : cand.score;
-              const totalSkills = cand.matched_skills.length + cand.missing_skills.length;
+              const totalSkills = (cand.matched_skills || []).length + (cand.missing_skills || []).length;
 
               return (
                 <div
@@ -421,7 +421,7 @@ export const BulkScreeningView: React.FC = () => {
                         {rankLabel}
                       </span>
                       <h3 className="font-serif text-xl font-normal mt-1 truncate">
-                        {cand.candidate_name}
+                        {cand.candidate_name || cand.file_name}
                       </h3>
                       <p
                         className={`text-xs mt-1 ${
@@ -431,14 +431,14 @@ export const BulkScreeningView: React.FC = () => {
                         {isRelevance ? (
                           <>
                             Sem {formatRatioPct(cand.semantic_similarity)} · Skills{' '}
-                            {cand.matched_skills.length}/{totalSkills}
+                            {(cand.matched_skills || []).length}/{totalSkills}
                           </>
                         ) : (
                           <>
                             {typeof cand.experience_years === 'number'
                               ? `${formatDuration(Math.round(cand.experience_years * 12))} · `
                               : ''}
-                            {cand.matched_skills.length}/{totalSkills} skills
+                            {(cand.matched_skills || []).length}/{totalSkills} skills
                           </>
                         )}
                       </p>

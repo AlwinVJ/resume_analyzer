@@ -228,6 +228,10 @@ export interface ApiError {
   details?: unknown;
 }
 
+// Candidate Pool API compatibility aliases
+export type PoolResumeSummary = ResumeSummary;
+export type PoolUploadResponse = UploadResumeResponse;
+
 // Dashboard statistics
 export interface DashboardStats {
   totalAnalyzed: number;

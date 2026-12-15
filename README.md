@@ -19,6 +19,7 @@ Screens resumes against a job description. Resume PDFs are parsed into sections,
 - [Running the screening API](#running-the-screening-api)
 - [Using the standalone modules](#using-the-standalone-modules)
 - [Configuration](#configuration)
+- [Persistent Storage and Render Deployment](#persistent-storage-and-render-deployment)
 - [Testing](#testing)
 - [Known limitations](#known-limitations)
 - [Roadmap](#roadmap)
@@ -78,8 +79,8 @@ score_resume(resume_data, jd_data)    → final score (0–100), verdict, per-fe
 | LLM JD parser | `src/parsers/job_description_parser_llm.py` | ✅ Integrated in `POST /analyze` (needs Groq key) |
 | Skill engine | `src/skill_engine/` | ✅ Integrated in `POST /analyze` (needs Groq key) |
 | Scoring engine | `src/scoring/` | ✅ Integrated in `POST /analyze` |
-| Rerankers, query expansion, RAG pipeline | `src/rag/` | 🔌 Implemented; not used by the API |
-| Database and `/history` | — | ❌ Not implemented (history is kept in the browser) |
+| BM25 / hybrid retrieval, rerankers, query expansion, RAG pipeline | `src/rag/` | 🔌 Implemented; not used by the API |
+| Resume upload, 1:1 analysis endpoint, database | — | ✅ Implemented |
 
 ✅ working · 🟡 partial · 🔌 implemented but not integrated · ❌ missing
 
@@ -104,49 +105,48 @@ score_resume(resume_data, jd_data)    → final score (0–100), verdict, per-fe
 
 ```
 resume_analyzer/
-├── api/
-│   ├── main.py                      FastAPI app: GET /, POST /screen, POST /analyze
-│   └── schemas.py                   Request/response models
-├── configs/
-│   └── settings.py                  Embedding model name, retrieval constants
-├── data/
-│   ├── resumes/                     Resume PDFs to index (6 synthetic samples included)
-│   └── job_descriptions/            Sample job description
-├── src/
-│   ├── parsers/
-│   │   ├── pdf_parser.py            PDF → text
-│   │   ├── resume_parser.py         Text → {section: text}
-│   │   ├── resume_loader.py         Folder of PDFs → parsed resumes
-│   │   ├── job_description_parser.py      Keyword-based JD → search query
-│   │   └── job_description_parser_llm.py  LLM-based JD → structured JSON
-│   ├── rag/
-│   │   ├── chunking.py              Sections → Chunk objects
-│   │   ├── embedding.py             SentenceTransformer wrapper
-│   │   ├── indexing.py              FAISS index + metadata persistence
-│   │   ├── retrieval.py             Dense retrieval
-│   │   ├── candidate_ranker.py      Chunks → ranked candidates
-│   │   ├── bm25_retrieval.py        BM25 keyword retrieval
-│   │   ├── hybrid_retriever.py      Dense + BM25 fusion
-│   │   ├── reranker.py              Bi-encoder reranker
-│   │   ├── cross_encoder_reranker.py  Cross-encoder reranker
-│   │   ├── query_expander.py        Static synonym expansion
-│   │   ├── context_builder.py       Chunks → context string
-│   │   ├── pipeline.py              expand → retrieve → rerank → context
-│   │   └── schemas.py               Chunk dataclass
-│   ├── services/
-│   │   ├── indexing_service.py      Build and save the index
-│   │   └── screening_service.py     Rank indexed candidates for a JD
-│   ├── skill_engine/                Skill extraction, matching and gap report (see its README)
-│   ├── scoring/
-│   │   ├── feature_engineering.py   Experience and education match features
-│   │   ├── weighted_score.py        Role-based weights, verdict, insights
-│   │   └── pipeline.py              score_resume() entry point
-│   └── utils/
-│       └── logger.py                Shared logger
-├── eval/                            Retrieval evaluation set (resumes, JDs, labels)
-├── storage/                         Generated index (git-ignored)
-├── tests/                           Unit tests and runnable check scripts
-└── requirements.txt
+├── frontend/                        React + TypeScript + Vite SPA (deployed on Vercel)
+│   ├── src/
+│   │   ├── components/              UI components
+│   │   ├── context/                 App navigation & state
+│   │   ├── services/api/            Centralized API client (VITE_API_BASE_URL)
+│   │   ├── types/
+│   │   ├── utils/
+│   │   └── views/                   Dashboard, Analyze, Bulk Screening, History
+│   ├── Dockerfile                   Multi-stage Node + Nginx container (local testing)
+│   ├── nginx.conf                   SPA routing config for containerized testing
+│   ├── vercel.json                  Vercel SPA rewrite rule
+│   ├── .env.example                 Public VITE_API_BASE_URL example
+│   ├── package.json
+│   └── vite.config.ts
+├── backend/                         FastAPI + Uvicorn service (deployed via Docker on Render)
+│   ├── api/
+│   │   ├── main.py                  FastAPI app: /health, /ready, /screen, /resumes, /analyze
+│   │   ├── errors.py                Consistent JSON error formatting
+│   │   └── schemas.py               Request/response models
+│   ├── configs/
+│   │   └── settings.py              Centralized Pydantic settings (STORAGE_DIR, CORS, HF_HOME)
+│   ├── data/
+│   │   ├── resumes/                 Sample synthetic PDFs for local test scripts
+│   │   └── job_descriptions/        Sample job description
+│   ├── src/
+│   │   ├── analysis/                /analyze orchestration, dates, experience, education
+│   │   ├── library/                 Candidate pool store, FAISS + metadata persistence
+│   │   ├── parsers/                 PDF & resume section parsing, LLM JD parser
+│   │   ├── rag/                     Chunking, SentenceTransformer cache, FAISS, hybrid retrieval
+│   │   ├── schemas/                 Shared Pydantic & error models
+│   │   ├── scoring/                 Weighted scoring & verdict logic
+│   │   ├── screening/               Candidate pool relevance ranking
+│   │   ├── skill_engine/            Skill extraction, normalization & gap report
+│   │   └── utils/                   Shared logger
+│   ├── scripts/                     Standalone evaluation & check scripts
+│   ├── tests/                       Automated pytest suite
+│   ├── Dockerfile                   Multi-stage Python 3.13-slim CPU-only PyTorch + Uvicorn
+│   ├── .dockerignore
+│   ├── .env.example
+│   ├── pytest.ini
+│   └── requirements.txt
+└── README.md
 ```
 
 ---
@@ -155,50 +155,36 @@ resume_analyzer/
 
 ### Prerequisites
 
-- **Python 3.13**. This is the version the team develops on.
-- **Git**.
-- **Internet access on first run.** The embedding model is downloaded from Hugging Face the first time it is used.
-- **[Ollama](https://ollama.com)**, only if you want to use the LLM JD parser or the skill engine. The screening API does not need it.
+- **Python 3.13** and **Node.js 22+**
+- **Git**
+- **Internet access on first run** (to download `all-MiniLM-L6-v2` from Hugging Face into `HF_HOME`)
+- **A free [Groq API key](https://console.groq.com/keys)** for the LLM JD parser, `/analyze`, and AI skill extraction in `/screen`
 
-- **Python 3.13**. This is the version the team develops on.
-- **Git**.
-- **Internet access on first run.** The embedding model is downloaded from Hugging Face the first time it is used.
-- **A free [Groq API key](https://console.groq.com/keys)**, only for the LLM JD parser and the skill engine. The screening API does not need it.
-
-### 1. Backend Setup
+### 1. Backend Setup (`backend/`)
 
 ```bash
 git clone https://github.com/AlwinVJ/resume_analyzer.git
 cd resume_analyzer
 git checkout dev
-```
-
-### 2. Create and activate a virtual environment
-
-```bash
 python -m venv .venv
 ```
+
+Activate the virtual environment and install backend dependencies:
 
 ```bash
 # Windows (PowerShell)
 .venv\Scripts\Activate.ps1
-
 # macOS / Linux
 source .venv/bin/activate
-```
 
-### 3. Install dependencies
-
-```bash
+cd backend
 pip install -r requirements.txt
 ```
 
-> On Linux, the pinned `torch` wheel from PyPI includes CUDA libraries and is several GB. If you don't need a GPU, install the CPU build first and then the rest of the requirements:
-> `pip install torch --index-url https://download.pytorch.org/whl/cpu`
+> On Linux, install CPU-only PyTorch first to avoid pulling large CUDA wheels:
+> `pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu`
 
-### 4. (Optional) Add your Groq API key
-
-Copy `.env.example` to `.env` in the repository root and set your key:
+Copy `backend/.env.example` to `backend/.env` and set `GROQ_API_KEY`:
 
 ```bash
 # Windows (PowerShell)
@@ -207,34 +193,66 @@ Copy-Item .env.example .env
 cp .env.example .env
 ```
 
-```dotenv
-GROQ_API_KEY=gsk_...
-GROQ_MODEL=openai/gpt-oss-120b
+Start the FastAPI backend locally from `backend/`:
+
+```bash
+uvicorn api.main:app --reload --host 0.0.0.0 --port 8000
 ```
 
-`.env` is git-ignored. Never commit it. Check the setup with `python -m scripts.check_groq` (about 3 requests).
+Interactive API docs are available at <http://127.0.0.1:8000/docs>.
 
-> Run every command in this README from the **repository root**. Modules are imported as `src.…`, `api.…` and `configs.…`, and the storage and data paths are relative to the root.
+### 2. Frontend Setup (`frontend/`)
+
+In a separate terminal:
+
+```bash
+cd frontend
+cp .env.example .env   # sets VITE_API_BASE_URL=http://localhost:8000
+npm ci
+npm run dev
+```
+
+Open <http://localhost:3000> (or <http://localhost:5173> if overriding Vite's port).
+
+### 3. Independent Docker Containers (Local Testing)
+
+**Backend container** (from `backend/`):
+
+```bash
+mkdir -p ./local_var_data
+docker build -t resume-analyzer-backend ./backend
+docker run -d --name resume-analyzer-backend -p 8000:8000 \
+  --env-file ./backend/.env \
+  -e ENVIRONMENT=production \
+  -e FRONTEND_ORIGINS=http://localhost:8080,http://localhost:3000,http://localhost:5173 \
+  -e STORAGE_DIR=/var/data \
+  -e HF_HOME=/var/data/cache/huggingface \
+  -v "$(pwd)/local_var_data:/var/data" \
+  resume-analyzer-backend
+```
+
+**Frontend container** (from `frontend/`, serving static assets via Nginx):
+
+```bash
+docker build -t resume-analyzer-frontend \
+  --build-arg VITE_API_BASE_URL=http://localhost:8000 \
+  ./frontend
+docker run -d --name resume-analyzer-frontend -p 8080:80 resume-analyzer-frontend
+```
 
 ---
 
 ## Running the screening API
 
-### 1. Add resumes
+### 1. Candidate pool & automatic indexing
 
-Put resume PDFs in `data/resumes/` (six synthetic samples are there), or upload them later with
-`POST /resumes`. Every `.pdf` in that folder is the candidate pool.
+Upload resume PDFs through `POST /resumes` (or place PDFs in `STORAGE_DIR/resumes/`, which defaults to `backend/storage/resumes/` locally).
+At startup and before every screening, `ResumeLibrary.sync()` checks size, mtime, and SHA-256 and only re-embeds new or modified PDFs. Metadata (`library.json`), embeddings (`embeddings.npz`), and the FAISS index (`faiss_index.bin`) are persisted under `STORAGE_DIR`. To force a full rebuild: `POST /resumes/reindex` or `python -m scripts.check_indexing_service` from `backend/`.
 
-### 2. Indexing is automatic
-
-There is nothing to build. At startup and before every screening the pool is compared with the
-folder; new, changed and deleted PDFs are picked up and only those are re-embedded. The index lives
-in `storage/library/` (git-ignored). To force a full rebuild: `POST /resumes/reindex` or
-`python -m scripts.check_indexing_service`.
-
-### 3. Start the server
+### 2. Start the server
 
 ```bash
+cd backend
 uvicorn api.main:app --reload
 ```
 
@@ -278,7 +296,9 @@ For the full match score and verdict of one candidate, call `/analyze` with its 
 
 | Method | Path | Description |
 |---|---|---|
-| `GET` | `/` | Health message |
+| `GET` | `/` | Root API status message |
+| `GET` | `/health` | Lightweight liveness probe (never loads models) |
+| `GET` | `/ready` | Readiness probe reporting storage writability and model initialization state |
 | `POST` | `/screen` | Rank every resume in the pool for a job description |
 | `GET` | `/resumes` | List the pool (including files that could not be read, with the reason) |
 | `GET` | `/resumes/{resume_id}` | One pool resume with its section text |
@@ -406,11 +426,107 @@ result = score_resume(
 | `LLM_TIMEOUT_S`, `LLM_MAX_TOKENS` | `.env` | `60`, `4096` | Every LLM call |
 | `LLM_REASONING_EFFORT` | `.env` | `low` | gpt-oss models only |
 | `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Retries after 429 / 5xx / network errors |
-| `RESUME_LIBRARY_DIR` | `.env` | `data/resumes` | The candidate pool folder |
+| `STORAGE_BACKEND` | `backend/.env` | `local` (`s3` in Docker) | Storage provider (`local` for dev, `s3` for S3/R2/MinIO external persistence) |
+| `STORAGE_DIR` | `backend/.env` | `./storage` (`/tmp/resume_analyzer` in Docker) | Local storage root or ephemeral HF cache/scratch directory |
+| `HF_HOME` | `backend/.env` | `STORAGE_DIR/cache/huggingface` | Hugging Face / Sentence-Transformers model cache |
+| `S3_BUCKET`, `S3_ENDPOINT_URL`, `S3_REGION`, `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY`, `S3_PREFIX` | `backend/.env` | — | S3-compatible object storage credentials (required when `STORAGE_BACKEND=s3`) |
+| `FRONTEND_ORIGINS` | `backend/.env` | `http://localhost:5173,http://localhost:3000,...` | Comma-separated trusted CORS origins (wildcards disallowed) |
+| `ENVIRONMENT` | `backend/.env` | `development` (`production` in Docker) | Enables strict production checks (requires `STORAGE_BACKEND=s3` unless `ALLOW_EPHEMERAL_STORAGE=true`) |
+| `WARM_UP_ON_START` | `backend/.env` | `false` | Lazy model loading by default to fit Render Free 512 MB RAM |
+| `MAX_CONCURRENT_INFERENCE`, `MAX_POOL_RESUMES` | `backend/.env` | `1`, `100` | Memory-protection concurrency & pool limits |
+| `PORT` | `backend/.env` | `8000` | HTTP port bound by Uvicorn (`0.0.0.0:$PORT`) |
+| `VITE_API_BASE_URL` | `frontend/.env` | `http://localhost:8000` (dev) | Public backend URL used by the Vite frontend |
 | `RESUME_CHUNK_TOKENS`, `JD_CHUNK_TOKENS` | `.env` | `200`, `120` | Chunk sizes (the model reads at most 256 tokens) |
 | `SCREEN_SEMANTIC_WEIGHT`, `SCREEN_SKILL_WEIGHT` | `.env` | `0.6`, `0.4` | Relevance blend in `/screen` |
 
 If you change the embedding model or the resume chunk size, the pool is re-embedded automatically on the next start.
+
+---
+
+## Persistent Storage and Render Deployment
+
+### Frontend – Vercel
+
+Deploy the `frontend/` directory using Vercel's native GitHub + Vite integration (`frontend/Dockerfile` is only for local container testing, not Vercel deployment).
+
+| Vercel Setting | Value |
+|---|---|
+| **Root Directory** | `frontend` |
+| **Framework Preset** | `Vite` |
+| **Build Command** | `npm run build` |
+| **Output Directory** | `dist` |
+| **Environment Variable: `VITE_API_BASE_URL`** | `https://<your-render-backend>.onrender.com` (no trailing slash) |
+
+- **SPA Routing:** [`frontend/vercel.json`](frontend/vercel.json) rewrites all routes to `/index.html` so refreshing nested views does not return 404.
+- **Security:** Never place `GROQ_API_KEY` or backend secrets in `VITE_*` variables; Vercel bakes all `VITE_*` values into public browser JavaScript.
+- **Preview Deployments:** Vercel preview deployments generate dynamic URLs. Because wildcard CORS origins (`*` or `https://*.vercel.app`) are intentionally rejected by the backend, add specific trusted preview URLs to `FRONTEND_ORIGINS` on Render only when needed, or test previews against a dedicated staging backend.
+
+### Backend – Render Free (Docker Web Service + External S3 Storage)
+
+Render's free Web Service tier provides **512 MB RAM** and an **ephemeral container filesystem** (no Render Persistent Disks). To prevent data loss across restarts, sleeping, and deployments, candidate resumes, FAISS indexes, and metadata are stored in an **S3-compatible object bucket** (such as Cloudflare R2, AWS S3, Backblaze B2, or MinIO).
+
+Create a **Web Service** on Render connected to this repository:
+
+| Render Setting | Value |
+|---|---|
+| **Runtime** | `Docker` |
+| **Branch** | `dev` *(or your production branch)* |
+| **Dockerfile Path** | `./backend/Dockerfile` |
+| **Docker Build Context Directory** | `./backend` |
+| **Health Check Path** | `/health` |
+| **Environment Variable: `ENVIRONMENT`** | `production` |
+| **Environment Variable: `STORAGE_BACKEND`** | `s3` |
+| **Environment Variable: `STORAGE_DIR`** | `/tmp/resume_analyzer` |
+| **Environment Variable: `HF_HOME`** | `/tmp/resume_analyzer/cache/huggingface` |
+| **Environment Variable: `S3_BUCKET`** | `<your-bucket-name>` |
+| **Environment Variable: `S3_ENDPOINT_URL`** | `https://<account-id>.r2.cloudflarestorage.com` *(or AWS/B2/MinIO endpoint)* |
+| **Environment Variable: `S3_REGION`** | `auto` *(or AWS region such as `us-east-1`)* |
+| **Environment Variable: `S3_ACCESS_KEY_ID`** | `<your-s3-access-key>` (Secret) |
+| **Environment Variable: `S3_SECRET_ACCESS_KEY`** | `<your-s3-secret-key>` (Secret) |
+| **Environment Variable: `S3_PREFIX`** | `resume-analyzer` |
+| **Environment Variable: `FRONTEND_ORIGINS`** | `https://<your-vercel-app>.vercel.app,http://localhost:5173,http://localhost:3000` |
+| **Environment Variable: `GROQ_API_KEY`** | `<your-groq-api-key>` (Secret) |
+| **Environment Variable: `GROQ_MODEL`** | `openai/gpt-oss-120b` |
+| **Environment Variable: `WARM_UP_ON_START`** | `false` |
+| **Environment Variable: `MAX_CONCURRENT_INFERENCE`** | `1` |
+
+Render injects `PORT` automatically at runtime; [`backend/Dockerfile`](backend/Dockerfile) runs Uvicorn directly on `0.0.0.0:${PORT:-8000}` with `--proxy-headers` as non-root `appuser` (UID `10001`).
+
+### Connecting Vercel Frontend to Render Backend
+
+1. Create an S3-compatible bucket (for example, Cloudflare R2's free 10 GB tier) and generate access keys.
+2. Deploy the **Render backend service** and verify `GET https://<your-backend>.onrender.com/health` and `/ready`.
+3. In **Vercel -> Project Settings -> Environment Variables**, set `VITE_API_BASE_URL=https://<your-backend>.onrender.com` (Production) and redeploy the frontend.
+4. Copy your final Vercel URL (e.g., `https://resume-analyzer.vercel.app`) and add it to `FRONTEND_ORIGINS` in **Render -> Environment Variables** (comma-separated, no trailing slash, no `*`).
+5. To add another trusted frontend origin later, append it to `FRONTEND_ORIGINS` in Render and restart/redeploy the service.
+
+### External Storage Layout (`STORAGE_BACKEND=s3`)
+
+All persistent candidate data lives in object storage under `S3_PREFIX`, while `/tmp/resume_analyzer` holds only local ephemeral scratch/model cache:
+
+```text
+s3://<S3_BUCKET>/<S3_PREFIX>/
+├── resumes/<file_name>.pdf        # Uploaded candidate pool PDFs (POST /resumes)
+├── indexes/
+│   ├── embeddings.npz             # Candidate chunk embeddings (float32, no pickle)
+│   └── faiss_index.bin             # Persisted FAISS vector index (IndexFlatL2)
+└── metadata/
+    └── library.json               # Parsed resume metadata, sections, chunks, SHA-256 hashes
+```
+
+- **Fail-fast in production:** When `ENVIRONMENT=production` (or `RENDER=true`) with `STORAGE_BACKEND=local`, startup fails immediately unless `ALLOW_EPHEMERAL_STORAGE=true` is explicitly set — preventing silent data loss on Render's ephemeral disk.
+- **Candidate Pool vs Analysis:** Use **Bulk Screening -> Candidate Pool -> Add to Pool** (`POST /resumes`) to add candidates persistently to S3 + FAISS, and **Analyze Resume** (`POST /analyze`) for one-off resume scoring.
+
+### Cold Starts, Lazy Model Loading, and 512 MB Memory Limits
+
+- **Lazy initialization (`WARM_UP_ON_START=false`):** FastAPI starts cleanly without importing PyTorch or downloading `all-MiniLM-L6-v2` (~90 MB), keeping idle RAM low and letting `/health` & `/ready` pass immediately. On the first screening/analysis request, `get_embedding_model()` initializes once inside a thread-safe lock (`~45–60 s` if downloading from Hugging Face on cold wake-up) with single-threaded PyTorch (`OMP_NUM_THREADS=1`, `torch.set_num_threads(1)`, `torch.inference_mode()`).
+- **Concurrency & pool limits:** `MAX_CONCURRENT_INFERENCE=1` serializes heavy PDF/ML requests (`HTTP 503` with `Retry-After: 5` if busy past `INFERENCE_ACQUIRE_TIMEOUT_S`), and `MAX_POOL_RESUMES=100` bounds index growth inside 512 MB RAM.
+- **No cross-encoder:** `src/rag/cross_encoder_reranker.py` is not imported or loaded by API routes.
+
+### Backup, retention, and cleanup
+
+- **No silent auto-deletion:** Starting a screening request or restarting the backend never deletes uploaded resumes or indexes in S3.
+- **Per-candidate removal:** Deleting a candidate in the UI (`DELETE /resumes/{resume_id}`) removes both the PDF object and its `library.json`, `embeddings.npz`, and `faiss_index.bin` entries.
 
 ---
 
@@ -419,6 +535,7 @@ If you change the embedding model or the resume chunk size, the pool is re-embed
 ### Unit tests (offline)
 
 ```bash
+cd backend
 pytest
 ```
 
@@ -444,7 +561,7 @@ The other files in `tests/` are scripts that print their results for manual insp
 | `python -m scripts.evaluate_retrieval` | Model download | Ranking quality on `eval/` (`--baseline`, `--sweep`, `--skills live\|keywords`) |
 | `python -m eval.build_eval_set` | — | Regenerates the evaluation PDFs and labels from `eval/dataset_*.py` |
 
-> ⚠️ > Run `pytest` from the repository root to run every automated test. It works offline.
+> ⚠️ > Run `pytest` from `backend/` to run every automated backend test. It works offline.
 
 ---
 

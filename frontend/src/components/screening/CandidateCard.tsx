@@ -38,8 +38,10 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
   analysisError,
 }) => {
   const isRelevance = mode === 'relevance' || candidate.score_type === 'relevance';
-  const relevanceVal = candidate.relevance ?? candidate.score;
-  const totalSkillsChecked = candidate.matched_skills.length + candidate.missing_skills.length;
+  const relevanceVal = candidate.relevance ?? candidate.score ?? 0;
+  const matchedSkills = candidate.matched_skills || [];
+  const missingSkills = candidate.missing_skills || [];
+  const totalSkillsChecked = matchedSkills.length + missingSkills.length;
 
   return (
     <div
@@ -60,7 +62,7 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
               onClick={() => onSelect(candidate)}
               className="font-serif text-lg font-medium text-charcoal-900 hover:text-forest-800 text-left leading-snug truncate block max-w-full"
             >
-              {candidate.candidate_name}
+              {candidate.candidate_name || candidate.file_name}
             </button>
             <p className="text-[11px] font-mono text-charcoal-400 truncate mt-0.5">
               {candidate.file_name}
@@ -81,21 +83,21 @@ export const CandidateCard: React.FC<CandidateCardProps> = ({
               {isRelevance ? 'Relevance' : 'Match Score'}
             </span>
             <span className="font-serif text-3xl text-charcoal-900 leading-none mt-1">
-              {isRelevance ? relevanceVal : `${candidate.score}%`}
+              {isRelevance ? relevanceVal : `${candidate.score ?? 0}%`}
             </span>
           </div>
           <div className="text-right text-xs">
             {isRelevance ? (
               <span className="font-mono text-charcoal-700 block">
-                {candidate.matched_skills.length}/{totalSkillsChecked} skills
+                {matchedSkills.length}/{totalSkillsChecked} skills
               </span>
             ) : (
               <>
                 <span className="text-forest-800 font-medium block">
-                  {candidate.matched_skills.length} matched
+                  {matchedSkills.length} matched
                 </span>
                 <span className="text-charcoal-500 block text-[11px]">
-                  {candidate.missing_skills.length} gaps
+                  {missingSkills.length} gaps
                 </span>
               </>
             )}
