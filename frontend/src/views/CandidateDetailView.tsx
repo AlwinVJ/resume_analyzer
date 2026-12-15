@@ -8,6 +8,7 @@ import { FileSearch } from 'lucide-react';
 export const CandidateDetailView: React.FC = () => {
   const {
     selectedCandidate,
+    selectedCandidateScope,
     selectedMatchResult,
     setCurrentTab,
     setSelectedMatchResult,
@@ -37,10 +38,21 @@ export const CandidateDetailView: React.FC = () => {
   }
 
   if (selectedCandidate) {
-    const jobDescription =
+    const fallbackScope =
       candidateDetailReturnTab === 'history-session'
-        ? selectedHistorySession?.job_description
-        : activeScreeningSession?.jobDescription;
+        ? {
+            target: 'history' as const,
+            historyId: selectedHistorySession?.id ?? null,
+            jobDescription: selectedHistorySession?.job_description,
+          }
+        : {
+            target: 'active' as const,
+            historyId: activeScreeningSession?.historyId ?? null,
+            jobDescription: activeScreeningSession?.jobDescription,
+          };
+
+    const targetScope = selectedCandidateScope ?? fallbackScope;
+    const jobDescription = targetScope.jobDescription ?? fallbackScope.jobDescription;
 
     return (
       <ScreeningSummaryView
@@ -48,7 +60,7 @@ export const CandidateDetailView: React.FC = () => {
         jobDescription={jobDescription}
         onBack={handleBack}
         onAnalysisComplete={(result) =>
-          attachMatchResultToCandidate(selectedCandidate.resume_id, result, true)
+          attachMatchResultToCandidate(selectedCandidate.resume_id, result, true, targetScope)
         }
       />
     );

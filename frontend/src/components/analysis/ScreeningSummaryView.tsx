@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CandidateScreeningResult, MatchResult, ApiError } from '../../types';
 import { analysisApi } from '../../services/api/analysisApi';
 import { Card } from '../common/Card';
@@ -42,6 +42,11 @@ export const ScreeningSummaryView: React.FC<ScreeningSummaryViewProps> = ({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
 
+  useEffect(() => {
+    setIsAnalyzing(false);
+    setAnalysisError(null);
+  }, [candidate.resume_id, jobDescription]);
+
   const isRelevance = candidate.score_type === 'relevance';
   const relevanceVal = candidate.relevance ?? candidate.score;
 
@@ -51,7 +56,8 @@ export const ScreeningSummaryView: React.FC<ScreeningSummaryViewProps> = ({
       : null;
 
   const handleRunFullAnalysis = async () => {
-    if (!jobDescription?.trim()) {
+    const submittedJd = jobDescription;
+    if (!submittedJd?.trim()) {
       setAnalysisError('Target job description is required to run a full analysis.');
       return;
     }
@@ -61,7 +67,7 @@ export const ScreeningSummaryView: React.FC<ScreeningSummaryViewProps> = ({
     try {
       const result = await analysisApi.analyze({
         resume_id: candidate.resume_id,
-        job_description: jobDescription,
+        job_description: submittedJd,
       });
       onAnalysisComplete?.(result);
     } catch (err: unknown) {

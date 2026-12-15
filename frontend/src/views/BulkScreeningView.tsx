@@ -56,6 +56,7 @@ export const BulkScreeningView: React.FC = () => {
 
   const handleRunFullAnalysis = async (candidate: CandidateScreeningResult) => {
     if (analyzingResumeId || !activeScreeningSession) return;
+    const targetHistoryId = activeScreeningSession.historyId;
     const targetJd = activeScreeningSession.jobDescription;
     if (!targetJd.trim()) return;
 
@@ -71,7 +72,11 @@ export const BulkScreeningView: React.FC = () => {
         resume_id: candidate.resume_id,
         job_description: targetJd,
       });
-      attachMatchResultToCandidate(candidate.resume_id, result, false);
+      attachMatchResultToCandidate(candidate.resume_id, result, false, {
+        target: 'active',
+        historyId: targetHistoryId,
+        jobDescription: targetJd,
+      });
     } catch (err: unknown) {
       const apiErr = err as ApiError;
       setAnalysisErrors((prev) => ({
@@ -403,7 +408,11 @@ export const BulkScreeningView: React.FC = () => {
                 <div
                   key={cand.resume_id}
                   onClick={() =>
-                    navigateToCandidateDetail(cand, cand.match_result, 'screening')
+                    navigateToCandidateDetail(cand, cand.match_result, 'screening', {
+                      target: 'active',
+                      historyId: activeScreeningSession.historyId,
+                      jobDescription: activeScreeningSession.jobDescription,
+                    })
                   }
                   className={`p-5 rounded-sm border cursor-pointer transition-colors flex flex-col justify-between gap-4 ${
                     isFirst
@@ -525,7 +534,11 @@ export const BulkScreeningView: React.FC = () => {
               mode={resultsMode}
               failedList={failedList}
               onSelectCandidate={(c) =>
-                navigateToCandidateDetail(c, c.match_result, 'screening')
+                navigateToCandidateDetail(c, c.match_result, 'screening', {
+                  target: 'active',
+                  historyId: activeScreeningSession.historyId,
+                  jobDescription: activeScreeningSession.jobDescription,
+                })
               }
               onCompareCandidates={(selected) => {
                 setCandidatesToCompare(selected);
@@ -543,7 +556,11 @@ export const BulkScreeningView: React.FC = () => {
                   candidate={cand}
                   mode={resultsMode}
                   onSelect={(c) =>
-                    navigateToCandidateDetail(c, c.match_result, 'screening')
+                    navigateToCandidateDetail(c, c.match_result, 'screening', {
+                      target: 'active',
+                      historyId: activeScreeningSession.historyId,
+                      jobDescription: activeScreeningSession.jobDescription,
+                    })
                   }
                   onRunFullAnalysis={isRelevance ? handleRunFullAnalysis : undefined}
                   isAnalyzing={analyzingResumeId === cand.resume_id}
@@ -575,7 +592,11 @@ export const BulkScreeningView: React.FC = () => {
         onClose={() => setCompareModalOpen(false)}
         onSelectCandidate={(cand) => {
           setCompareModalOpen(false);
-          navigateToCandidateDetail(cand, cand.match_result, 'screening');
+          navigateToCandidateDetail(cand, cand.match_result, 'screening', {
+            target: 'active',
+            historyId: activeScreeningSession.historyId,
+            jobDescription: activeScreeningSession.jobDescription,
+          });
         }}
       />
     </div>

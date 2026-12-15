@@ -64,7 +64,7 @@ export const AnalyzeView: React.FC = () => {
   // Individual analysis state
   const [resumeFile, setResumeFile] = useState<File | null>(null);
   const [jobDescription, setJobDescription] = useState<string>(
-    activeScreeningSession?.jobDescription || ''
+    analyzeMode === 'bulk' ? activeScreeningSession?.jobDescription || '' : ''
   );
   const [isDragging, setIsDragging] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
@@ -266,11 +266,13 @@ export const AnalyzeView: React.FC = () => {
   };
 
   const handleRunIndividual = async () => {
-    if (!resumeFile) {
+    const submittedFile = resumeFile;
+    const submittedJd = jobDescription;
+    if (!submittedFile) {
       setError({ message: 'Please attach a candidate resume PDF to analyze.' });
       return;
     }
-    if (jobDescription.trim().length < 50) {
+    if (submittedJd.trim().length < 50) {
       setError({
         message: 'Please provide a job description of at least 50 characters.',
       });
@@ -282,8 +284,8 @@ export const AnalyzeView: React.FC = () => {
 
     try {
       const result = await analysisApi.analyze({
-        file: resumeFile,
-        job_description: jobDescription,
+        file: submittedFile,
+        job_description: submittedJd,
       });
 
       setActiveResult(result);
@@ -292,8 +294,8 @@ export const AnalyzeView: React.FC = () => {
       await historyApi.saveHistoryItem({
         id: `analysis-${Date.now()}`,
         candidate_name:
-          result.candidate_name || resumeFile.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' '),
-        file_name: result.file_name || resumeFile.name,
+          result.candidate_name || submittedFile.name.replace(/\.pdf$/i, '').replace(/[-_]/g, ' '),
+        file_name: result.file_name || submittedFile.name,
         job_title: result.job_title || 'Position Evaluated',
         score: result.final_score,
         score_type: 'match',
@@ -301,7 +303,8 @@ export const AnalyzeView: React.FC = () => {
         date: new Date().toISOString().replace('T', ' ').substring(0, 16),
         type: 'single',
         result,
-        job_description_snippet: jobDescription.trim().slice(0, 160),
+        job_description_snippet: submittedJd.trim().slice(0, 160),
+        job_description: submittedJd,
       });
     } catch (err: unknown) {
       const apiErr = err as ApiError;
@@ -315,7 +318,8 @@ export const AnalyzeView: React.FC = () => {
   };
 
   const handleRunBulk = async () => {
-    if (jobDescription.trim().length < 50) {
+    const submittedJd = jobDescription;
+    if (submittedJd.trim().length < 50) {
       setError({
         message: 'Please provide a job description of at least 50 characters.',
       });
@@ -333,7 +337,7 @@ export const AnalyzeView: React.FC = () => {
 
     if (bulkSource === 'pool') {
       try {
-        const result = await screeningApi.screen(jobDescription, topN);
+        const result = await screeningApi.screen(submittedJd, topN);
         const historyId = result.candidates.length > 0 ? `screening-${Date.now()}` : null;
 
         setActiveScreeningSession({
@@ -348,7 +352,7 @@ export const AnalyzeView: React.FC = () => {
             warnings: result.warnings,
           },
           historyId,
-          jobDescription,
+          jobDescription: submittedJd,
           processedAt: new Date().toISOString(),
         });
 
@@ -365,8 +369,8 @@ export const AnalyzeView: React.FC = () => {
               date: new Date().toISOString().replace('T', ' ').substring(0, 16),
               type: 'bulk',
               candidates: result.candidates,
-              job_description_snippet: jobDescription.trim().slice(0, 160),
-              job_description: jobDescription,
+              job_description_snippet: submittedJd.trim().slice(0, 160),
+              job_description: submittedJd,
               total_candidates: result.total_candidates,
               returned: result.returned,
               skill_source: result.skill_source,
@@ -432,7 +436,7 @@ export const AnalyzeView: React.FC = () => {
         try {
           const result = await analysisApi.analyze({
             file: currentItem.file,
-            job_description: jobDescription,
+            job_description: submittedJd,
             signal: controller.signal,
           });
 
@@ -486,7 +490,7 @@ export const AnalyzeView: React.FC = () => {
         screeningMeta: null,
         failedList: localFailedList,
         historyId,
-        jobDescription,
+        jobDescription: submittedJd,
         processedAt: new Date().toISOString(),
       });
 
@@ -511,8 +515,8 @@ export const AnalyzeView: React.FC = () => {
             date: new Date().toISOString().replace('T', ' ').substring(0, 16),
             type: 'bulk',
             candidates: successfulCandidates,
-            job_description_snippet: jobDescription.trim().slice(0, 160),
-            job_description: jobDescription,
+            job_description_snippet: submittedJd.trim().slice(0, 160),
+            job_description: submittedJd,
             schema_version: 2,
           });
         } catch (saveErr) {

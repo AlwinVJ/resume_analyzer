@@ -64,6 +64,7 @@ export const HistorySessionView: React.FC = () => {
 
   const handleRunFullAnalysis = async (candidate: CandidateScreeningResult) => {
     if (analyzingResumeId) return;
+    const targetSessionId = selectedHistorySession.id;
     const jd = selectedHistorySession.job_description;
     if (!jd?.trim()) return;
 
@@ -79,7 +80,11 @@ export const HistorySessionView: React.FC = () => {
         resume_id: candidate.resume_id,
         job_description: jd,
       });
-      attachMatchResultToCandidate(candidate.resume_id, result, false);
+      attachMatchResultToCandidate(candidate.resume_id, result, false, {
+        target: 'history',
+        historyId: targetSessionId,
+        jobDescription: jd,
+      });
     } catch (err: unknown) {
       const apiErr = err as ApiError;
       setAnalysisErrors((prev) => ({
@@ -261,7 +266,11 @@ export const HistorySessionView: React.FC = () => {
                 mode={isRelevanceSession ? 'relevance' : 'match'}
                 screeningKey={selectedHistorySession.id}
                 onSelectCandidate={(c) =>
-                  navigateToCandidateDetail(c, c.match_result, 'history-session')
+                  navigateToCandidateDetail(c, c.match_result, 'history-session', {
+                    target: 'history',
+                    historyId: selectedHistorySession.id,
+                    jobDescription: selectedHistorySession.job_description,
+                  })
                 }
                 onCompareCandidates={(candidates) => {
                   setCandidatesToCompare(candidates);
@@ -283,7 +292,11 @@ export const HistorySessionView: React.FC = () => {
                 onClose={() => setCompareModalOpen(false)}
                 onSelectCandidate={(cand) => {
                   setCompareModalOpen(false);
-                  navigateToCandidateDetail(cand, cand.match_result, 'history-session');
+                  navigateToCandidateDetail(cand, cand.match_result, 'history-session', {
+                    target: 'history',
+                    historyId: selectedHistorySession.id,
+                    jobDescription: selectedHistorySession.job_description,
+                  });
                 }}
               />
             </div>
