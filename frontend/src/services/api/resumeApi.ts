@@ -1,39 +1,39 @@
 import { apiClient } from './client';
-import { PoolResponse, PoolUploadResponse, ResumeProfile } from '../../types';
+import { PoolResponse, ResumeDetail, UploadResumeResponse } from '../../types';
 
 export const resumeApi = {
   /**
-   * Add a PDF resume to the persistent candidate pool (indexed immediately).
-   * Endpoint: POST /resumes
-   */
-  async uploadResume(file: File): Promise<PoolUploadResponse> {
-    const formData = new FormData();
-    formData.append('file', file);
-
-    return apiClient.post<PoolUploadResponse>('/resumes', formData);
-  },
-
-  /**
-   * List all resumes stored in the candidate pool.
+   * List all resumes in the candidate pool (including unreadable/duplicate entries).
    * Endpoint: GET /resumes
    */
-  async listResumes(): Promise<PoolResponse> {
+  async listPool(): Promise<PoolResponse> {
     return apiClient.get<PoolResponse>('/resumes');
   },
 
   /**
-   * Remove a resume from the candidate pool (deletes stored file & index entry).
-   * Endpoint: DELETE /resumes/{resume_id}
+   * Fetch detailed resume information and extracted sections by ID.
+   * Endpoint: GET /resumes/{resume_id}
    */
-  async deleteResume(resumeId: string): Promise<{ deleted: string }> {
-    return apiClient.delete<{ deleted: string }>(`/resumes/${encodeURIComponent(resumeId)}`);
+  async getResume(id: string): Promise<ResumeDetail> {
+    return apiClient.get<ResumeDetail>(`/resumes/${encodeURIComponent(id)}`);
   },
 
   /**
-   * Fetch a parsed resume profile by ID.
-   * Endpoint: GET /resumes/{resume_id}
+   * Upload a single resume PDF into the candidate pool.
+   * Endpoint: POST /resumes
    */
-  async getResume(resumeId: string): Promise<ResumeProfile> {
-    return apiClient.get<ResumeProfile>(`/resumes/${encodeURIComponent(resumeId)}`);
+  async uploadToPool(file: File, signal?: AbortSignal): Promise<UploadResumeResponse> {
+    const formData = new FormData();
+    formData.append('file', file);
+
+    return apiClient.post<UploadResumeResponse>('/resumes', formData, { signal });
+  },
+
+  /**
+   * Delete a resume from the candidate pool by ID.
+   * Endpoint: DELETE /resumes/{resume_id}
+   */
+  async deleteFromPool(id: string): Promise<void> {
+    await apiClient.delete(`/resumes/${encodeURIComponent(id)}`);
   },
 };

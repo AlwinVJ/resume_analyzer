@@ -8,6 +8,7 @@ import { BulkScreeningView } from './views/BulkScreeningView';
 import { HistoryView } from './views/HistoryView';
 import { HistorySessionView } from './views/HistorySessionView';
 import { CandidateDetailView } from './views/CandidateDetailView';
+import { AboutView } from './views/AboutView';
 
 const AppContent: React.FC = () => {
   const { currentTab } = useApp();
@@ -20,6 +21,7 @@ const AppContent: React.FC = () => {
       {currentTab === 'history' && <HistoryView />}
       {currentTab === 'history-session' && <HistorySessionView />}
       {currentTab === 'candidate-detail' && <CandidateDetailView />}
+      {currentTab === 'about' && <AboutView />}
     </AppShell>
   );
 };

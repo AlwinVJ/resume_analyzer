@@ -27,18 +27,33 @@ export interface ExperienceEntry {
   years?: number | null;
 }
 
-export interface ResumeProfile {
+export type ResumeStatus = 'ok' | 'error' | 'duplicate';
+
+export interface ResumeSummary {
   resume_id: string;
   file_name: string;
-  file_size?: number;
-  uploaded_at?: string;
-  contact?: ContactInfo;
-  sections: Record<string, string>;
-  education: EducationEntry[];
-  experience: ExperienceEntry[];
-  total_years?: number | null;
-  skills?: string[];
-  parse_warnings?: string[];
+  candidate_name: string;
+  status: ResumeStatus;
+  error: string | null;
+  pages: number | null;
+  file_size: number;
+  uploaded_at: string;
+  chunks: number;
+  sections: string[];
+}
+
+export type ResumeDetail = ResumeSummary & {
+  section_text: Record<string, string>;
+};
+
+export interface UploadResumeResponse {
+  resume: ResumeSummary;
+  already_in_pool: boolean;
+}
+
+export interface PoolResponse {
+  total: number;
+  resumes: ResumeSummary[];
 }
 
 export interface JDProfile {
@@ -137,21 +152,42 @@ export interface MatchResult {
   education?: EducationAssessment;
 }
 
+export interface PoolEvidence {
+  section: string;
+  text: string;
+  matched_terms: string[];
+}
+
 // Bulk screening candidate item
 export interface CandidateScreeningResult {
   resume_id: string;
   file_name: string;
   candidate_name: string;
+  rank?: number;
   score: number; // 0 to 100
-  score_type?: 'match' | 'relevance';
   relevance?: number;
+  score_type?: 'match' | 'relevance';
+  semantic_similarity?: number;
+  skill_coverage?: number;
   verdict?: MatchVerdict;
   matched_skills: string[];
   missing_skills: string[];
+  missing_required_skills?: string[];
+  evidence?: PoolEvidence[];
   experience_years?: number | null;
   experience_compatibility?: CompatibilityLevel | null;
   education_compatibility?: EducationCompatibility | null;
   match_result?: MatchResult;
+}
+
+export interface ScreeningResult {
+  job_title?: string | null;
+  total_candidates: number;
+  returned: number;
+  skill_source: 'ai' | 'keywords' | null;
+  jd_skills: string[];
+  warnings: string[];
+  candidates: CandidateScreeningResult[];
 }
 
 export interface ScreeningResponsePayload {
@@ -175,6 +211,12 @@ export interface AnalysisHistoryItem {
   result?: MatchResult;
   candidates?: CandidateScreeningResult[];
   job_description_snippet?: string;
+  job_description?: string;
+  total_candidates?: number;
+  returned?: number;
+  skill_source?: 'ai' | 'keywords' | null;
+  jd_skills?: string[];
+  warnings?: string[];
   schema_version?: number;
 }
 
@@ -186,29 +228,9 @@ export interface ApiError {
   details?: unknown;
 }
 
-// Candidate Pool API contracts (/resumes)
-export interface PoolResumeSummary {
-  resume_id: string;
-  file_name: string;
-  candidate_name: string;
-  status: 'ok' | 'error' | 'duplicate' | string;
-  error?: string | null;
-  pages: number;
-  file_size: number;
-  uploaded_at: string;
-  chunks: number;
-  sections: string[];
-}
-
-export interface PoolResponse {
-  total: number;
-  resumes: PoolResumeSummary[];
-}
-
-export interface PoolUploadResponse {
-  resume: PoolResumeSummary;
-  already_in_pool: boolean;
-}
+// Candidate Pool API compatibility aliases
+export type PoolResumeSummary = ResumeSummary;
+export type PoolUploadResponse = UploadResumeResponse;
 
 // Dashboard statistics
 export interface DashboardStats {

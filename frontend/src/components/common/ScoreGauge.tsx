@@ -13,7 +13,7 @@ export interface ScoreGaugeProps {
 
 export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
   score,
-  label = 'Total Score',
+  label = 'Match Score',
   size = 'md',
   verdict,
   subtext,
@@ -22,40 +22,35 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
   const numericScore = typeof score === 'number' && Number.isFinite(score) ? score : 0;
   const safeScore = Math.min(100, Math.max(0, Math.round(numericScore)));
 
-  // Dimensions based on size
   const config = {
-    sm: { dimension: 88, stroke: 7, text: 'text-xl', labelText: 'text-[10px]' },
-    md: { dimension: 124, stroke: 9, text: 'text-3xl', labelText: 'text-xs' },
-    lg: { dimension: 156, stroke: 12, text: 'text-4xl', labelText: 'text-xs' },
-    xl: { dimension: 188, stroke: 14, text: 'text-5xl', labelText: 'text-sm' },
+    sm: { dimension: 84, stroke: 5, text: 'text-2xl', labelText: 'text-[9px]' },
+    md: { dimension: 120, stroke: 7, text: 'text-3xl', labelText: 'text-[10px]' },
+    lg: { dimension: 152, stroke: 9, text: 'text-4xl', labelText: 'text-[11px]' },
+    xl: { dimension: 184, stroke: 10, text: 'text-5xl', labelText: 'text-xs' },
   }[size];
 
   const radius = (config.dimension - config.stroke) / 2;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (safeScore / 100) * circumference;
 
-  // Determine color styling based on score
   const getColor = () => {
     if (safeScore >= STRONG_MATCH_MIN) {
       return {
-        stroke: '#10b981', // emerald-500
-        text: 'text-emerald-700',
-        badge: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+        stroke: '#0E2F1E',
+        badge: 'bg-forest-800 text-ivory-50 border-forest-800',
         verdictDefault: 'Strong Match',
       };
     }
     if (safeScore >= MODERATE_MATCH_MIN) {
       return {
-        stroke: '#f59e0b', // amber-500
-        text: 'text-amber-700',
-        badge: 'bg-amber-50 text-amber-700 border-amber-200',
+        stroke: '#316C4C',
+        badge: 'bg-sage-100 text-forest-800 border-sage-200',
         verdictDefault: 'Moderate Match',
       };
     }
     return {
-      stroke: '#f43f5e', // rose-500
-      text: 'text-rose-700',
-      badge: 'bg-rose-50 text-rose-700 border-rose-200',
+      stroke: '#C47934',
+      badge: 'bg-terracotta-50 text-terracotta-700 border-terracotta-200',
       verdictDefault: 'Weak Match',
     };
   };
@@ -71,16 +66,14 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
           height={config.dimension}
           className="transform -rotate-90"
         >
-          {/* Background Track */}
           <circle
             cx={config.dimension / 2}
             cy={config.dimension / 2}
             r={radius}
-            stroke="#e2e8f0"
+            stroke="#E4E0D3"
             strokeWidth={config.stroke}
             fill="transparent"
           />
-          {/* Progress Stroke */}
           <circle
             cx={config.dimension / 2}
             cy={config.dimension / 2}
@@ -91,16 +84,17 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
             strokeDasharray={circumference}
             strokeDashoffset={strokeDashoffset}
             strokeLinecap="round"
-            className="transition-all duration-1000 ease-out"
+            className="transition-all duration-700 ease-out"
           />
         </svg>
 
         <div className="absolute flex flex-col items-center justify-center text-center">
-          <span className={cn('font-bold tracking-tight', config.text, 'text-slate-900')}>
-            {safeScore}%
+          <span className={cn('font-serif font-medium tracking-tight text-charcoal-900', config.text)}>
+            {safeScore}
+            <span className="text-sm font-sans text-charcoal-400 font-normal">%</span>
           </span>
           {label && (
-            <span className={cn('text-slate-400 font-medium uppercase tracking-wider', config.labelText)}>
+            <span className={cn('text-charcoal-400 font-mono uppercase tracking-[0.1em]', config.labelText)}>
               {label}
             </span>
           )}
@@ -111,7 +105,7 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
         <div className="mt-3">
           <span
             className={cn(
-              'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border',
+              'inline-flex items-center px-2.5 py-0.5 rounded-sm text-[10px] font-mono uppercase tracking-[0.08em] font-medium border',
               color.badge
             )}
           >
@@ -121,7 +115,7 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
       )}
 
       {subtext && (
-        <p className="mt-1.5 text-xs text-slate-500 max-w-[200px] leading-relaxed">
+        <p className="mt-1.5 text-xs text-charcoal-500 max-w-[200px] leading-relaxed">
           {subtext}
         </p>
       )}

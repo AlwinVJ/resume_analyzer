@@ -22,25 +22,25 @@ export const Button: React.FC<ButtonProps> = ({
   ...props
 }) => {
   const baseStyles =
-    'inline-flex items-center justify-center font-medium rounded-lg transition-all focus:outline-none focus:ring-2 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed select-none active:scale-[0.99]';
+    'inline-flex items-center justify-center font-medium rounded-sm transition-colors focus:outline-none focus:ring-2 focus:ring-forest-700/30 focus:ring-offset-1 focus:ring-offset-ivory-50 disabled:opacity-45 disabled:cursor-not-allowed select-none';
 
   const sizeStyles = {
-    sm: 'text-xs px-3 py-1.5 gap-1.5 font-medium',
-    md: 'text-sm px-4 py-2 gap-2 font-medium',
-    lg: 'text-base px-5 py-2.5 gap-2.5 font-semibold',
+    sm: 'text-xs px-3 py-1.5 gap-1.5',
+    md: 'text-xs sm:text-[13px] px-4 py-2 gap-2',
+    lg: 'text-sm px-5 py-2.5 gap-2.5 font-medium',
   };
 
   const variantStyles = {
     primary:
-      'bg-emerald-600 text-white hover:bg-emerald-700 focus:ring-emerald-500 shadow-sm border border-transparent',
+      'bg-forest-800 text-ivory-50 hover:bg-forest-700 border border-forest-800',
     secondary:
-      'bg-slate-900 text-white hover:bg-slate-800 focus:ring-slate-700 shadow-sm border border-transparent',
+      'bg-charcoal-900 text-ivory-50 hover:bg-charcoal-800 border border-charcoal-900',
     outline:
-      'bg-white text-slate-700 border border-slate-200 hover:bg-slate-50 hover:text-slate-900 focus:ring-slate-300 shadow-xs',
+      'bg-[#FDFCF8] text-charcoal-800 border border-ivory-200 hover:border-charcoal-400 hover:bg-ivory-100/60',
     ghost:
-      'bg-transparent text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus:ring-slate-200',
+      'bg-transparent text-charcoal-700 hover:bg-ivory-200/60 hover:text-charcoal-900 border border-transparent',
     danger:
-      'bg-rose-600 text-white hover:bg-rose-700 focus:ring-rose-500 shadow-sm',
+      'bg-rose-700 text-white hover:bg-rose-800 border border-rose-700',
   };
 
   return (
@@ -50,7 +50,7 @@ export const Button: React.FC<ButtonProps> = ({
       {...props}
     >
       {isLoading ? (
-        <Loader2 className="w-4 h-4 animate-spin text-current" />
+        <Loader2 className="w-3.5 h-3.5 animate-spin text-current shrink-0" />
       ) : (
         leftIcon && <span className="inline-flex shrink-0">{leftIcon}</span>
       )}
