@@ -1,7 +1,7 @@
 """POST /analyze: one resume (PDF bytes) against one job description -> MatchResult.
 
 LLM calls per request:
-    job description parse ...... Groq, once per new JD (cached)
+    job description parse ...... Gemini, once per new JD (cached)
     resume skill extraction .... Gemini, for descriptive resume sections
     unmatched skill verification Gemini, when skills remain unmatched
     profile facts .............. Gemini, parallel with the skill engine
@@ -153,8 +153,8 @@ class AnalysisService:
 
     def _get_llm(self, *, model: str | None = None):
         if self._llm is None:
-            from src.skill_engine.llm_provider import GroqProvider
-            return GroqProvider(model=model)
+            from src.skill_engine.llm_provider import GeminiProvider
+            return GeminiProvider(model=model)
         return self._llm
 
     def analyze(self, file_bytes: bytes, file_name: str | None, job_description: str | None) -> MatchResult:
@@ -162,7 +162,7 @@ class AnalysisService:
         resume_text, _pages = extract_pdf_text(file_bytes, file_name)
         warnings: list[str] = []
 
-        jd_llm = self._get_llm(model=settings.GROQ_JD_MODEL)
+        jd_llm = self._get_llm(model=settings.GEMINI_JD_MODEL)
         jd, cached = self.jd_cache.get(jd_text, jd_llm)
         logger.info("Analyzing %s (JD %s, level %s)", file_name, "cached" if cached else "parsed", jd.job_level)
 
@@ -176,14 +176,9 @@ class AnalysisService:
             llm_text = llm_text[:settings.MAX_RESUME_CHARS_FOR_LLM]
             warnings.append(f"The resume is long; only the first {settings.MAX_RESUME_CHARS_FOR_LLM} characters were sent to the AI.")
 
-        skills_llm = self._llm
-        verification_llm = self._llm
-        profile_llm = self._llm
-        if skills_llm is None:
-            from src.skill_engine.llm_provider import GeminiProvider
-            skills_llm = GeminiProvider()
-            verification_llm = GeminiProvider(model=settings.GEMINI_UNMATCHED_SKILL_MODEL)
-            profile_llm = GeminiProvider(model=settings.GEMINI_CANDIDATE_PROFILE_MODEL)
+        skills_llm = self._get_llm()
+        verification_llm = self._get_llm(model=settings.GEMINI_UNMATCHED_SKILL_MODEL)
+        profile_llm = self._get_llm(model=settings.GEMINI_CANDIDATE_PROFILE_MODEL)
         skill_pipeline = SkillPipeline(
             llm_client=jd_llm, resume_skills_llm=skills_llm, verification_llm=verification_llm
         )

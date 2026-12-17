@@ -75,9 +75,9 @@ class Settings(BaseSettings):
     GROQ_API_KEY: SecretStr | None = None
     # llama-3.3-70b-versatile was shut down on the free tier on 2026-08-16; Groq recommends gpt-oss-120b.
     GROQ_MODEL: str = "openai/gpt-oss-120b"
-    GROQ_JD_MODEL: str = "openai/gpt-oss-120b"  # job description parsing for /analyze
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
     GEMINI_API_KEY: SecretStr | None = None
+    GEMINI_JD_MODEL: str = "gemini-3.1-flash-lite"
     GEMINI_RESUME_SKILLS_MODEL: str = "gemini-3.1-flash-lite"
     GEMINI_UNMATCHED_SKILL_MODEL: str = "gemini-3.5-flash-lite"
     GEMINI_CANDIDATE_PROFILE_MODEL: str = "gemini-3.5-flash-lite"

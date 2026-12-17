@@ -184,7 +184,7 @@ pip install -r requirements.txt
 > On Linux, install CPU-only PyTorch first to avoid pulling large CUDA wheels:
 > `pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu`
 
-Copy `backend/.env.example` to `backend/.env` and set `GROQ_API_KEY` and `GEMINI_API_KEY` for `/analyze`.
+Copy `backend/.env.example` to `backend/.env` and set `GEMINI_API_KEY` for `/analyze`.
 
 ```bash
 # Windows (PowerShell)
@@ -305,7 +305,7 @@ For the full match score and verdict of one candidate, call `/analyze` with its 
 | `POST` | `/resumes` | Add a PDF to the pool (`multipart` field `file`); indexed immediately; duplicates detected |
 | `DELETE` | `/resumes/{resume_id}` | Remove a resume from the pool (deletes the file) |
 | `POST` | `/resumes/reindex` | Force a full re-index (normally not needed) |
-| `POST` | `/analyze` | Detailed analysis: upload a PDF (`multipart`), or JSON `{"resume_id", "job_description"}` for a pool resume (needs Groq and Gemini API keys) |
+| `POST` | `/analyze` | Detailed analysis: upload a PDF (`multipart`), or JSON `{"resume_id", "job_description"}` for a pool resume (needs a Gemini API key) |
 
 ### Analyse one resume: `POST /analyze`
 
@@ -323,7 +323,7 @@ with High/Medium/Low compatibility) and education (qualifications, with Exceeds/
 not meet), evidence quotes and recommendations. How it works is described in `src/analysis/__init__.py`:
 
 - Gemini handles resume skill extraction, unmatched skill verification when needed, and candidate profile extraction.
-  The skill engine and profile extraction run in parallel. Groq parses each new job description, and the app caches the result.
+  The skill engine and profile extraction run in parallel. Gemini also parses each new job description, and the app caches the result.
 - The LLM only copies facts (roles, dates, degrees) and judges relevance. Python checks every fact against
   the resume text, does all date arithmetic, and drops anything it cannot find.
 - Errors are JSON `{"detail": "...", "error_code": "..."}`: `UNSUPPORTED_FILE` 415, `FILE_TOO_LARGE` 413,
@@ -422,9 +422,9 @@ result = score_resume(
 | `SEMANTIC_WEIGHT`, `BM25_WEIGHT` | `configs/settings.py` | `0.7`, `0.3` | Hybrid retriever |
 | `GROQ_API_KEY` | `.env` | — | Groq calls |
 | `GROQ_MODEL` | `.env` | `openai/gpt-oss-120b` | Default Groq model |
-| `GROQ_JD_MODEL` | `.env` | `openai/gpt-oss-120b` | JD parsing for `/analyze` |
 | `GROQ_BASE_URL` | `.env` | `https://api.groq.com/openai/v1` | Groq calls |
-| `GEMINI_API_KEY` | `.env` | — | Resume skill extraction, unmatched skill verification, and candidate profile extraction for `/analyze` |
+| `GEMINI_API_KEY` | `.env` | — | JD parsing, resume skill extraction, unmatched skill verification, and candidate profile extraction for `/analyze` |
+| `GEMINI_JD_MODEL` | `.env` | `gemini-3.1-flash-lite` | JD parsing for `/analyze` |
 | `GEMINI_RESUME_SKILLS_MODEL` | `.env` | `gemini-3.1-flash-lite` | Resume skill extraction for `/analyze` |
 | `GEMINI_UNMATCHED_SKILL_MODEL` | `.env` | `gemini-3.5-flash-lite` | Unmatched skill verification for `/analyze` |
 | `GEMINI_CANDIDATE_PROFILE_MODEL` | `.env` | `gemini-3.5-flash-lite` | Candidate profile extraction for `/analyze` |
