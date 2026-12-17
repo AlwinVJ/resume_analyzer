@@ -425,7 +425,7 @@ result = score_resume(
 | `GROQ_JD_MODEL` | `.env` | `openai/gpt-oss-120b` | JD parsing for `/analyze` |
 | `GROQ_BASE_URL` | `.env` | `https://api.groq.com/openai/v1` | Groq calls |
 | `GEMINI_API_KEY` | `.env` | — | Resume skill extraction for `/analyze` |
-| `GEMINI_RESUME_SKILLS_MODEL` | `.env` | `gemini-3.5-flash-lite` | Resume skill extraction for `/analyze` |
+| `GEMINI_RESUME_SKILLS_MODEL` | `.env` | `gemini-3.1-flash-lite` | Resume skill extraction for `/analyze` |
 | `LLM_TIMEOUT_S`, `LLM_MAX_TOKENS` | `.env` | `60`, `4096` | Every LLM call |
 | `LLM_REASONING_EFFORT` | `.env` | `low` | gpt-oss models only |
 | `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Retries after 429 / 5xx / network errors |
