@@ -19,9 +19,10 @@ from src.skill_engine.schemas import SkillGapReport
 
 # Main pipeline comparing resume skills against a job description
 class SkillPipeline:
-    def __init__(self, llm_client=None, model: str = None, **kwargs):
+    def __init__(self, llm_client=None, model: str = None, *, resume_skills_llm=None, **kwargs):
         # Uses Groq API with GROQ_MODEL from .env (default openai/gpt-oss-120b)
         self.llm = llm_client or GroqProvider(model=model, **kwargs)
+        self._resume_skills_llm = self.llm if resume_skills_llm is None else resume_skills_llm
 
     # Run the full skill extraction, matching, and gap report workflow
     def run(self, resume_sections, jd_text: str) -> SkillGapReport:
@@ -32,7 +33,7 @@ class SkillPipeline:
         # 1. Extract skills from resume (listed skills + experience text)
         explicit = extract_explicit_skills(extract_technical_skills_text(sections))
         descriptive = extract_descriptive_sections(sections)
-        llm_skills = extract_llm_skills(descriptive, self.llm)
+        llm_skills = extract_llm_skills(descriptive, self._resume_skills_llm)
         merged = merge_resume_skills(explicit, llm_skills)
 
         # 2. Extract skill requirements from job description

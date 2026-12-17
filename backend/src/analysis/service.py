@@ -1,9 +1,10 @@
 """POST /analyze: one resume (PDF bytes) against one job description -> MatchResult.
 
-LLM calls per request (Groq):
-    job description parse ...... 1, only the first time a JD is seen (cached)
-    skill engine (Athira) ...... 1-2 (resume skills, then verification if something is unmatched)
-    profile facts .............. 1   (runs at the same time as the skill engine)
+LLM calls per request:
+    job description parse ...... Groq, once per new JD (cached)
+    resume skill extraction .... Gemini, for descriptive resume sections
+    unmatched skill verification Groq, when skills remain unmatched
+    profile facts .............. Groq, parallel with the skill engine
 """
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -150,10 +151,10 @@ class AnalysisService:
         self.jd_cache = jd_cache or default_jd_cache
         self.semantic = semantic_scorer or default_semantic_scorer
 
-    def _get_llm(self):
+    def _get_llm(self, *, model: str | None = None):
         if self._llm is None:
             from src.skill_engine.llm_provider import GroqProvider
-            return GroqProvider()
+            return GroqProvider(model=model)
         return self._llm
 
     def analyze(self, file_bytes: bytes, file_name: str | None, job_description: str | None) -> MatchResult:
@@ -162,7 +163,8 @@ class AnalysisService:
         warnings: list[str] = []
 
         llm = self._get_llm()
-        jd, cached = self.jd_cache.get(jd_text, llm)
+        jd_llm = self._get_llm(model=settings.GROQ_JD_MODEL)
+        jd, cached = self.jd_cache.get(jd_text, jd_llm)
         logger.info("Analyzing %s (JD %s, level %s)", file_name, "cached" if cached else "parsed", jd.job_level)
 
         sections = ResumeParser.parse(resume_text)
@@ -175,9 +177,15 @@ class AnalysisService:
             llm_text = llm_text[:settings.MAX_RESUME_CHARS_FOR_LLM]
             warnings.append(f"The resume is long; only the first {settings.MAX_RESUME_CHARS_FOR_LLM} characters were sent to the AI.")
 
+        skills_llm = self._llm
+        if skills_llm is None:
+            from src.skill_engine.llm_provider import GeminiProvider
+            skills_llm = GeminiProvider()
+        skill_pipeline = SkillPipeline(llm_client=llm, resume_skills_llm=skills_llm)
+
         # The skill engine and the profile extraction are independent: run them together.
         with ThreadPoolExecutor(max_workers=2) as pool:
-            skills_job = pool.submit(SkillPipeline(llm_client=llm).run, sections, jd.to_skill_engine_input())
+            skills_job = pool.submit(skill_pipeline.run, sections, jd.to_skill_engine_input())
             facts_job = pool.submit(extract_facts, llm_text, jd, llm)
             report = skills_job.result()
             facts = facts_job.result()

@@ -184,7 +184,7 @@ pip install -r requirements.txt
 > On Linux, install CPU-only PyTorch first to avoid pulling large CUDA wheels:
 > `pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu`
 
-Copy `backend/.env.example` to `backend/.env` and set `GROQ_API_KEY`:
+Copy `backend/.env.example` to `backend/.env` and set `GROQ_API_KEY` and `GEMINI_API_KEY` for `/analyze`.
 
 ```bash
 # Windows (PowerShell)
@@ -420,9 +420,12 @@ result = score_resume(
 | `SIMILARITY_THRESHOLD` | `configs/settings.py` | `0.30` | Dense retrieval |
 | `TOP_K` | `configs/settings.py` | `3` | Defined; the screening service uses its own `top_k=10` |
 | `SEMANTIC_WEIGHT`, `BM25_WEIGHT` | `configs/settings.py` | `0.7`, `0.3` | Hybrid retriever |
-| `GROQ_API_KEY` | `.env` | — (required for LLM features) | JD parser, skill engine |
-| `GROQ_MODEL` | `.env` | `openai/gpt-oss-120b` | JD parser, skill engine |
-| `GROQ_BASE_URL` | `.env` | `https://api.groq.com/openai/v1` | JD parser, skill engine |
+| `GROQ_API_KEY` | `.env` | — | Groq calls |
+| `GROQ_MODEL` | `.env` | `openai/gpt-oss-120b` | Default Groq model |
+| `GROQ_JD_MODEL` | `.env` | `openai/gpt-oss-120b` | JD parsing for `/analyze` |
+| `GROQ_BASE_URL` | `.env` | `https://api.groq.com/openai/v1` | Groq calls |
+| `GEMINI_API_KEY` | `.env` | — | Resume skill extraction for `/analyze` |
+| `GEMINI_RESUME_SKILLS_MODEL` | `.env` | `gemini-3.5-flash-lite` | Resume skill extraction for `/analyze` |
 | `LLM_TIMEOUT_S`, `LLM_MAX_TOKENS` | `.env` | `60`, `4096` | Every LLM call |
 | `LLM_REASONING_EFFORT` | `.env` | `low` | gpt-oss models only |
 | `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Retries after 429 / 5xx / network errors |
@@ -486,6 +489,7 @@ Create a **Web Service** on Render connected to this repository:
 | **Environment Variable: `S3_PREFIX`** | `resume-analyzer` |
 | **Environment Variable: `FRONTEND_ORIGINS`** | `https://<your-vercel-app>.vercel.app,http://localhost:5173,http://localhost:3000` |
 | **Environment Variable: `GROQ_API_KEY`** | `<your-groq-api-key>` (Secret) |
+| **Environment Variable: `GEMINI_API_KEY`** | `<your-gemini-api-key>` (Secret) |
 | **Environment Variable: `GROQ_MODEL`** | `openai/gpt-oss-120b` |
 | **Environment Variable: `WARM_UP_ON_START`** | `false` |
 | **Environment Variable: `MAX_CONCURRENT_INFERENCE`** | `1` |

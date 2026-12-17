@@ -5,10 +5,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api.main as main
+from configs.settings import settings
 from src.analysis.dates import merged_months, parse_month
 from src.analysis.jd_cache import JDCache
 from src.analysis.semantic import SemanticScorer
 from src.analysis.service import AnalysisService
+from src.skill_engine import llm_provider
 from src.skill_engine.llm_provider import LLMProviderError
 from tests.fakes_analysis import FACTS_JSON, JD_TEXT, FakeGroq, fake_encode
 from tests.test_analysis_units import LONG, make_pdf
@@ -86,6 +88,45 @@ def test_bulk_reuses_the_parsed_job_description(llm):
     for _ in range(3):
         assert post().status_code == 200
     assert llm.calls["jd"] == 1 and llm.calls["facts"] == 3
+
+
+def test_analyze_routes_jd_and_resume_skills_to_their_configured_models(monkeypatch):
+    fake = FakeGroq()
+    jd_model = "openai/gpt-oss-120b"
+    resume_skills_model = "gemini-3.5-flash-lite"
+    default_model = "test-default-model"
+    monkeypatch.setenv("GROQ_API_KEY", "test-key")
+    monkeypatch.setenv("GROQ_MODEL", default_model)
+    monkeypatch.setenv("GROQ_BASE_URL", "https://api.groq.com/openai/v1")
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr(settings, "GROQ_JD_MODEL", jd_model)
+    monkeypatch.setattr(settings, "GEMINI_RESUME_SKILLS_MODEL", resume_skills_model)
+    monkeypatch.setattr(main, "analysis_service", AnalysisService(
+        jd_cache=JDCache(), semantic_scorer=SemanticScorer(encode=fake_encode)
+    ))
+
+    def fake_post_json(url, payload, headers, **kwargs):
+        if url == f"https://generativelanguage.googleapis.com/v1beta/models/{resume_skills_model}:generateContent":
+            assert headers == {"x-goog-api-key": "test-gemini-key"}
+            assert payload["generationConfig"]["responseMimeType"] == "application/json"
+            assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
+            prompt = payload["contents"][0]["parts"][0]["text"]
+            assert prompt.startswith("Extract technical and professional skills")
+            return {"candidates": [{"content": {"parts": [{"text": fake.generate(prompt)}]}}]}
+
+        assert url == "https://api.groq.com/openai/v1/chat/completions"
+        assert headers == {"Authorization": "Bearer test-key"}
+        prompt = payload["messages"][-1]["content"]
+        assert not prompt.startswith("Extract technical and professional skills")
+        expected_model = jd_model if "<job_description>" in prompt else default_model
+        assert payload["model"] == expected_model
+        return {"choices": [{"message": {"content": fake.generate(prompt)}}]}
+
+    monkeypatch.setattr(llm_provider, "_post_json", fake_post_json)
+    for _ in range(2):
+        response = post()
+        assert response.status_code == 200, response.text
+    assert fake.calls == {"jd": 1, "skills": 2, "verify": 2, "facts": 2}
 
 
 def test_all_sample_resumes_analyse(llm):

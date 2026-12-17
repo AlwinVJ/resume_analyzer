@@ -70,12 +70,15 @@ class Settings(BaseSettings):
     S3_PREFIX: str = "resume-analyzer"
     S3_FORCE_PATH_STYLE: bool = True
 
-    # --- LLM (Groq, OpenAI-compatible API) ---
+    # --- LLM providers ---
     # The key is a SecretStr so it never shows up when settings are printed or logged.
     GROQ_API_KEY: SecretStr | None = None
     # llama-3.3-70b-versatile was shut down on the free tier on 2026-08-16; Groq recommends gpt-oss-120b.
     GROQ_MODEL: str = "openai/gpt-oss-120b"
+    GROQ_JD_MODEL: str = "openai/gpt-oss-120b"  # job description parsing for /analyze
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
+    GEMINI_API_KEY: SecretStr | None = None
+    GEMINI_RESUME_SKILLS_MODEL: str = "gemini-3.5-flash-lite"
     LLM_TEMPERATURE: float = 0.1
     LLM_TIMEOUT_S: int = 60
     LLM_MAX_TOKENS: int = 4096        # cap on the reply length incl. reasoning (Groq: max_completion_tokens)
