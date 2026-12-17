@@ -4,7 +4,7 @@ LLM calls per request:
     job description parse ...... Groq, once per new JD (cached)
     resume skill extraction .... Gemini, for descriptive resume sections
     unmatched skill verification Gemini, when skills remain unmatched
-    profile facts .............. Groq, parallel with the skill engine
+    profile facts .............. Gemini, parallel with the skill engine
 """
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -162,7 +162,6 @@ class AnalysisService:
         resume_text, _pages = extract_pdf_text(file_bytes, file_name)
         warnings: list[str] = []
 
-        llm = self._get_llm()
         jd_llm = self._get_llm(model=settings.GROQ_JD_MODEL)
         jd, cached = self.jd_cache.get(jd_text, jd_llm)
         logger.info("Analyzing %s (JD %s, level %s)", file_name, "cached" if cached else "parsed", jd.job_level)
@@ -179,18 +178,20 @@ class AnalysisService:
 
         skills_llm = self._llm
         verification_llm = self._llm
+        profile_llm = self._llm
         if skills_llm is None:
             from src.skill_engine.llm_provider import GeminiProvider
             skills_llm = GeminiProvider()
             verification_llm = GeminiProvider(model=settings.GEMINI_UNMATCHED_SKILL_MODEL)
+            profile_llm = GeminiProvider(model=settings.GEMINI_CANDIDATE_PROFILE_MODEL)
         skill_pipeline = SkillPipeline(
-            llm_client=llm, resume_skills_llm=skills_llm, verification_llm=verification_llm
+            llm_client=jd_llm, resume_skills_llm=skills_llm, verification_llm=verification_llm
         )
 
         # The skill engine and the profile extraction are independent: run them together.
         with ThreadPoolExecutor(max_workers=2) as pool:
             skills_job = pool.submit(skill_pipeline.run, sections, jd.to_skill_engine_input())
-            facts_job = pool.submit(extract_facts, llm_text, jd, llm)
+            facts_job = pool.submit(extract_facts, llm_text, jd, profile_llm)
             report = skills_job.result()
             facts = facts_job.result()
         warnings.extend(facts.warnings)
