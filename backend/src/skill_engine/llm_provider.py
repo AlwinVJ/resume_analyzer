@@ -391,25 +391,25 @@ def _gemini_http_error(code: int, body: str, retry_after) -> LLMProviderError:
         return LLMProviderError("Gemini denied access. Check GEMINI_API_KEY and its project permissions.",
                                 status=code)
     if code == 404:
-        return LLMProviderError("Gemini model unavailable. Check GEMINI_RESUME_SKILLS_MODEL.", status=code)
+        return LLMProviderError("The configured Gemini model is unavailable.", status=code)
     if code == 429:
         quota_ids = re.findall(r'"quotaId"\s*:\s*"([^"]+)"', body)
         if any("perday" in re.sub(r"[^a-z]", "", quota.lower()) for quota in quota_ids):
-            return LLMProviderError("Gemini's daily quota for resume skill extraction was reached.", status=code)
+            return LLMProviderError("Gemini's daily quota was reached.", status=code)
         if retry_after is None:
             match = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', body)
             retry_after = _parse_retry_after(match.group(1)) if match else None
-        return LLMProviderError("Gemini's rate limit for resume skill extraction was reached.",
+        return LLMProviderError("Gemini's rate limit was reached.",
                                 status=code, retry_after=retry_after, retryable=True)
     if code >= 500:
         return LLMProviderError("Gemini is temporarily unavailable.", status=code, retryable=True)
-    return LLMProviderError(f"Gemini rejected the resume skill extraction request (HTTP {code}).", status=code)
+    return LLMProviderError(f"Gemini rejected the request (HTTP {code}).", status=code)
 
 
 class GeminiProvider(BaseLLMProvider):
-    """Client for the Gemini generateContent endpoint used by resume skill extraction."""
+    """Client for the Gemini generateContent endpoint."""
 
-    def __init__(self):
+    def __init__(self, *, model: str | None = None):
         configured_key = settings.GEMINI_API_KEY
         key = os.getenv("GEMINI_API_KEY") or (configured_key.get_secret_value() if configured_key else "")
         if key.strip() in ("", "your_gemini_api_key_here"):
@@ -417,7 +417,7 @@ class GeminiProvider(BaseLLMProvider):
             from dotenv import dotenv_values
             key = dotenv_values(PROJECT_ROOT.parent / ".env").get("GEMINI_API_KEY")
         self._api_key = (key or "").strip()
-        self.model = settings.GEMINI_RESUME_SKILLS_MODEL
+        self.model = settings.GEMINI_RESUME_SKILLS_MODEL if model is None else model
 
     def generate(self, prompt: str) -> str:
         if self._api_key in ("", "your_gemini_api_key_here"):
@@ -453,5 +453,5 @@ class GeminiProvider(BaseLLMProvider):
         parts = (candidate.get("content") or {}).get("parts") or []
         content = "".join(part.get("text") or "" for part in parts if not part.get("thought")).strip()
         if not content:
-            raise LLMOutputInvalidError("Gemini returned no answer for resume skill extraction.")
+            raise LLMOutputInvalidError("Gemini returned no answer.")
         return strip_markdown(content)

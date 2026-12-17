@@ -19,10 +19,11 @@ from src.skill_engine.schemas import SkillGapReport
 
 # Main pipeline comparing resume skills against a job description
 class SkillPipeline:
-    def __init__(self, llm_client=None, model: str = None, *, resume_skills_llm=None, **kwargs):
+    def __init__(self, llm_client=None, model: str = None, *, resume_skills_llm=None, verification_llm=None, **kwargs):
         # Uses Groq API with GROQ_MODEL from .env (default openai/gpt-oss-120b)
         self.llm = llm_client or GroqProvider(model=model, **kwargs)
         self._resume_skills_llm = self.llm if resume_skills_llm is None else resume_skills_llm
+        self._verification_llm = self.llm if verification_llm is None else verification_llm
 
     # Run the full skill extraction, matching, and gap report workflow
     def run(self, resume_sections, jd_text: str) -> SkillGapReport:
@@ -49,7 +50,7 @@ class SkillPipeline:
         # 4. Check if unmatched skills are mentioned in resume experience
         resume_text = format_descriptive_text_for_llm(descriptive)
         if unmatched and resume_text:
-            verified = verify_unmatched(unmatched, resume_text, self.llm)
+            verified = verify_unmatched(unmatched, resume_text, self._verification_llm)
             matched_skills.extend(s for s in verified["verified_matched"] if s not in matched_skills)
             missing = verified["verified_missing"]
             uncertain = verified["verified_uncertain"]

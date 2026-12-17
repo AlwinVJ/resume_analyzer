@@ -90,10 +90,12 @@ def test_bulk_reuses_the_parsed_job_description(llm):
     assert llm.calls["jd"] == 1 and llm.calls["facts"] == 3
 
 
-def test_analyze_routes_jd_and_resume_skills_to_their_configured_models(monkeypatch):
+def test_analyze_routes_each_stage_to_its_configured_model(monkeypatch):
     fake = FakeGroq()
     jd_model = "openai/gpt-oss-120b"
-    resume_skills_model = "gemini-3.5-flash-lite"
+    resume_skills_model = "gemini-3.1-flash-lite"
+    verification_model = "gemini-3.5-flash-lite"
+    gemini_url = "https://generativelanguage.googleapis.com/v1beta/models"
     default_model = "test-default-model"
     monkeypatch.setenv("GROQ_API_KEY", "test-key")
     monkeypatch.setenv("GROQ_MODEL", default_model)
@@ -101,23 +103,29 @@ def test_analyze_routes_jd_and_resume_skills_to_their_configured_models(monkeypa
     monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
     monkeypatch.setattr(settings, "GROQ_JD_MODEL", jd_model)
     monkeypatch.setattr(settings, "GEMINI_RESUME_SKILLS_MODEL", resume_skills_model)
+    monkeypatch.setattr(settings, "GEMINI_UNMATCHED_SKILL_MODEL", verification_model)
     monkeypatch.setattr(main, "analysis_service", AnalysisService(
         jd_cache=JDCache(), semantic_scorer=SemanticScorer(encode=fake_encode)
     ))
 
     def fake_post_json(url, payload, headers, **kwargs):
-        if url == f"https://generativelanguage.googleapis.com/v1beta/models/{resume_skills_model}:generateContent":
+        extraction_url = f"{gemini_url}/{resume_skills_model}:generateContent"
+        verification_url = f"{gemini_url}/{verification_model}:generateContent"
+        if url in (extraction_url, verification_url):
             assert headers == {"x-goog-api-key": "test-gemini-key"}
             assert payload["generationConfig"]["responseMimeType"] == "application/json"
             assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
             prompt = payload["contents"][0]["parts"][0]["text"]
-            assert prompt.startswith("Extract technical and professional skills")
+            if url == extraction_url:
+                assert prompt.startswith("Extract technical and professional skills")
+            else:
+                assert prompt.startswith("Check if the candidate's resume text")
             return {"candidates": [{"content": {"parts": [{"text": fake.generate(prompt)}]}}]}
 
         assert url == "https://api.groq.com/openai/v1/chat/completions"
         assert headers == {"Authorization": "Bearer test-key"}
         prompt = payload["messages"][-1]["content"]
-        assert not prompt.startswith("Extract technical and professional skills")
+        assert "<job_description>" in prompt or "<resume>" in prompt
         expected_model = jd_model if "<job_description>" in prompt else default_model
         assert payload["model"] == expected_model
         return {"choices": [{"message": {"content": fake.generate(prompt)}}]}

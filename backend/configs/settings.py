@@ -79,6 +79,7 @@ class Settings(BaseSettings):
     GROQ_BASE_URL: str = "https://api.groq.com/openai/v1"
     GEMINI_API_KEY: SecretStr | None = None
     GEMINI_RESUME_SKILLS_MODEL: str = "gemini-3.1-flash-lite"
+    GEMINI_UNMATCHED_SKILL_MODEL: str = "gemini-3.5-flash-lite"
     LLM_TEMPERATURE: float = 0.1
     LLM_TIMEOUT_S: int = 60
     LLM_MAX_TOKENS: int = 4096        # cap on the reply length incl. reasoning (Groq: max_completion_tokens)

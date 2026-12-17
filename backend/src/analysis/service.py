@@ -3,7 +3,7 @@
 LLM calls per request:
     job description parse ...... Groq, once per new JD (cached)
     resume skill extraction .... Gemini, for descriptive resume sections
-    unmatched skill verification Groq, when skills remain unmatched
+    unmatched skill verification Gemini, when skills remain unmatched
     profile facts .............. Groq, parallel with the skill engine
 """
 import re
@@ -178,10 +178,14 @@ class AnalysisService:
             warnings.append(f"The resume is long; only the first {settings.MAX_RESUME_CHARS_FOR_LLM} characters were sent to the AI.")
 
         skills_llm = self._llm
+        verification_llm = self._llm
         if skills_llm is None:
             from src.skill_engine.llm_provider import GeminiProvider
             skills_llm = GeminiProvider()
-        skill_pipeline = SkillPipeline(llm_client=llm, resume_skills_llm=skills_llm)
+            verification_llm = GeminiProvider(model=settings.GEMINI_UNMATCHED_SKILL_MODEL)
+        skill_pipeline = SkillPipeline(
+            llm_client=llm, resume_skills_llm=skills_llm, verification_llm=verification_llm
+        )
 
         # The skill engine and the profile extraction are independent: run them together.
         with ThreadPoolExecutor(max_workers=2) as pool:
