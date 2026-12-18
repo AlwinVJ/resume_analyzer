@@ -9,8 +9,9 @@ import logging
 import urllib.request
 import urllib.error
 from abc import ABC, abstractmethod
+from urllib.parse import quote
 
-from configs.settings import settings
+from configs.settings import PROJECT_ROOT, settings
 from src.schemas.errors import LLMOutputInvalidError, LLMUnavailableError
 
 logger = logging.getLogger(__name__)
@@ -75,9 +76,16 @@ def _parse_retry_after(value):
         return None
 
 
+def _wait_before_retry(attempt, error, max_retry_wait):
+    if error.retry_after is not None:
+        return error.retry_after
+    return min(max_retry_wait, 2 ** attempt) + random.uniform(0, 0.5)
+
+
 # Turn an HTTP error from the provider into a clear, user-facing LLMProviderError
 def _http_error(code: int, body: str, retry_after) -> LLMProviderError:
     snippet = (body or "")[:300]
+    logger.warning("LLM HTTP %s: %s", code, snippet)
     if code == 429:
         wait = (f" Try again in about {int(retry_after) + 1} seconds." if retry_after
                 else " Please wait a minute and try again.")
@@ -172,7 +180,8 @@ USER_AGENT = "resume-analyzer/1.0"
 
 
 # Send POST request and return JSON response
-def _post_json(url: str, payload: dict, headers: dict = None, timeout: int = 60, on_headers=None) -> dict:
+def _post_json(url: str, payload: dict, headers: dict = None, timeout: int = 60, on_headers=None,
+               *, error_handler=_http_error) -> dict:
     req_headers = {
         "Content-Type": "application/json",
         "Accept": "application/json",
@@ -180,12 +189,15 @@ def _post_json(url: str, payload: dict, headers: dict = None, timeout: int = 60,
     }
     if headers:
         req_headers.update(headers)
+    gemini_key = req_headers.pop("x-goog-api-key", None)
     req = urllib.request.Request(
         url,
         data=json.dumps(payload).encode("utf-8"),
         headers=req_headers,
         method="POST",
     )
+    if gemini_key:
+        req.add_unredirected_header("x-goog-api-key", gemini_key)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             if on_headers:
@@ -196,8 +208,7 @@ def _post_json(url: str, payload: dict, headers: dict = None, timeout: int = 60,
             on_headers(e.headers)
         body = e.read().decode("utf-8", errors="replace")
         retry_after = _parse_retry_after(e.headers.get("retry-after") if e.headers else None)
-        logger.warning("LLM HTTP %s: %s", e.code, body[:300])
-        raise _http_error(e.code, body, retry_after) from e
+        raise error_handler(e.code, body, retry_after) from e
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as e:
         logger.warning("LLM request failed: %s", e)
         raise LLMProviderError("Could not reach the AI service. Check your internet connection and try again.",
@@ -303,11 +314,6 @@ class OpenAICompatibleProvider(BaseLLMProvider):
             time.sleep(wait)
             waited += wait
 
-    def _wait_before_retry(self, attempt: int, error: LLMProviderError) -> float:
-        if error.retry_after is not None:
-            return error.retry_after
-        return min(self.max_retry_wait, 2 ** attempt) + random.uniform(0, 0.5)
-
     # Send prompt to OpenAI-compatible chat completions endpoint and return JSON text.
     # Retries 429 / 5xx / network errors (honouring retry-after) up to max_retries times.
     def generate(self, prompt: str) -> str:
@@ -330,7 +336,7 @@ class OpenAICompatibleProvider(BaseLLMProvider):
                         f"The AI model '{self.model}' does not exist or your key cannot use it. "
                         "Set GROQ_MODEL in your .env file to a current model (see console.groq.com/docs/models).",
                         status=404) from e
-                wait = self._wait_before_retry(attempt, e) if e.retryable else None
+                wait = _wait_before_retry(attempt, e, self.max_retry_wait) if e.retryable else None
                 if wait is None or attempt >= self.max_retries or wait > self.max_retry_wait:
                     if e.kind == "json_invalid":
                         raise LLMOutputInvalidError(e.message) from e
@@ -377,3 +383,75 @@ class GroqProvider(OpenAICompatibleProvider):
             reasoning_effort=reasoning_effort or settings.LLM_REASONING_EFFORT,
             **kwargs,
         )
+
+
+def _gemini_http_error(code: int, body: str, retry_after) -> LLMProviderError:
+    logger.warning("Gemini HTTP %s", code)
+    if code in (401, 403) or (code == 400 and "API_KEY_INVALID" in body):
+        return LLMProviderError("Gemini denied access. Check GEMINI_API_KEY and its project permissions.",
+                                status=code)
+    if code == 404:
+        return LLMProviderError("The configured Gemini model is unavailable.", status=code)
+    if code == 429:
+        quota_ids = re.findall(r'"quotaId"\s*:\s*"([^"]+)"', body)
+        if any("perday" in re.sub(r"[^a-z]", "", quota.lower()) for quota in quota_ids):
+            return LLMProviderError("Gemini's daily quota was reached.", status=code)
+        if retry_after is None:
+            match = re.search(r'"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', body)
+            retry_after = _parse_retry_after(match.group(1)) if match else None
+        return LLMProviderError("Gemini's rate limit was reached.",
+                                status=code, retry_after=retry_after, retryable=True)
+    if code >= 500:
+        return LLMProviderError("Gemini is temporarily unavailable.", status=code, retryable=True)
+    return LLMProviderError(f"Gemini rejected the request (HTTP {code}).", status=code)
+
+
+class GeminiProvider(BaseLLMProvider):
+    """Client for the Gemini generateContent endpoint."""
+
+    def __init__(self, *, model: str | None = None):
+        configured_key = settings.GEMINI_API_KEY
+        key = os.getenv("GEMINI_API_KEY") or (configured_key.get_secret_value() if configured_key else "")
+        if key.strip() in ("", "your_gemini_api_key_here"):
+            # The benchmark key may already be in the repository root's local .env.
+            from dotenv import dotenv_values
+            key = dotenv_values(PROJECT_ROOT.parent / ".env").get("GEMINI_API_KEY")
+        self._api_key = (key or "").strip()
+        self.model = settings.GEMINI_RESUME_SKILLS_MODEL if model is None else model
+
+    def generate(self, prompt: str) -> str:
+        if self._api_key in ("", "your_gemini_api_key_here"):
+            raise LLMProviderError("GEMINI_API_KEY is not set. Add it to your .env file or environment.")
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(self.model, safe='')}:generateContent"
+        payload = {
+            "systemInstruction": {"parts": [{"text": DEFAULT_SYSTEM_PROMPT}]},
+            "contents": [{"role": "user", "parts": [{"text": prompt}]}],
+            "generationConfig": {
+                "temperature": settings.LLM_TEMPERATURE,
+                "maxOutputTokens": settings.LLM_MAX_TOKENS,
+                "responseMimeType": "application/json",
+                "thinkingConfig": {"thinkingLevel": "LOW"},
+            },
+        }
+        max_retries = max(0, settings.LLM_MAX_RETRIES)
+        for attempt in range(max_retries + 1):
+            try:
+                data = _post_json(url, payload, headers={"x-goog-api-key": self._api_key},
+                                  timeout=settings.LLM_TIMEOUT_S, error_handler=_gemini_http_error)
+                break
+            except LLMProviderError as error:
+                if not error.retryable or attempt == max_retries:
+                    raise
+                wait = _wait_before_retry(attempt, error, settings.LLM_MAX_RETRY_WAIT_S)
+                if wait > settings.LLM_MAX_RETRY_WAIT_S:
+                    raise
+                time.sleep(wait)
+        candidates = (data.get("candidates") or []) if isinstance(data, dict) else []
+        candidate = candidates[0] if candidates else {}
+        if candidate.get("finishReason") == "MAX_TOKENS":
+            raise LLMOutputInvalidError("The Gemini answer was cut off before it finished (token limit reached).")
+        parts = (candidate.get("content") or {}).get("parts") or []
+        content = "".join(part.get("text") or "" for part in parts if not part.get("thought")).strip()
+        if not content:
+            raise LLMOutputInvalidError("Gemini returned no answer.")
+        return strip_markdown(content)

@@ -5,10 +5,12 @@ import pytest
 from fastapi.testclient import TestClient
 
 import api.main as main
+from configs.settings import settings
 from src.analysis.dates import merged_months, parse_month
 from src.analysis.jd_cache import JDCache
 from src.analysis.semantic import SemanticScorer
 from src.analysis.service import AnalysisService
+from src.skill_engine import llm_provider
 from src.skill_engine.llm_provider import LLMProviderError
 from tests.fakes_analysis import FACTS_JSON, JD_TEXT, FakeGroq, fake_encode
 from tests.test_analysis_units import LONG, make_pdf
@@ -86,6 +88,46 @@ def test_bulk_reuses_the_parsed_job_description(llm):
     for _ in range(3):
         assert post().status_code == 200
     assert llm.calls["jd"] == 1 and llm.calls["facts"] == 3
+
+
+def test_analyze_routes_each_stage_to_its_configured_model(monkeypatch):
+    fake = FakeGroq()
+    jd_model = "test-gemini-jd-model"
+    resume_skills_model = "gemini-3.1-flash-lite"
+    verification_model = "gemini-3.5-flash-lite"
+    gemini_url = "https://generativelanguage.googleapis.com/v1beta/models"
+    profile_model = "test-gemini-profile-model"
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "GROQ_API_KEY", None)
+    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr(settings, "GEMINI_JD_MODEL", jd_model)
+    monkeypatch.setattr(settings, "GEMINI_RESUME_SKILLS_MODEL", resume_skills_model)
+    monkeypatch.setattr(settings, "GEMINI_UNMATCHED_SKILL_MODEL", verification_model)
+    monkeypatch.setattr(settings, "GEMINI_CANDIDATE_PROFILE_MODEL", profile_model)
+    monkeypatch.setattr(main, "analysis_service", AnalysisService(
+        jd_cache=JDCache(), semantic_scorer=SemanticScorer(encode=fake_encode)
+    ))
+
+    def fake_post_json(url, payload, headers, **kwargs):
+        gemini_prompts = {
+            f"{gemini_url}/{jd_model}:generateContent": "Extract information from the job description",
+            f"{gemini_url}/{resume_skills_model}:generateContent": "Extract technical and professional skills",
+            f"{gemini_url}/{verification_model}:generateContent": "Check if the candidate's resume text",
+            f"{gemini_url}/{profile_model}:generateContent": "Read the resume inside the <resume> tags",
+        }
+        assert url in gemini_prompts
+        assert headers == {"x-goog-api-key": "test-gemini-key"}
+        assert payload["generationConfig"]["responseMimeType"] == "application/json"
+        assert payload["generationConfig"]["thinkingConfig"] == {"thinkingLevel": "LOW"}
+        prompt = payload["contents"][0]["parts"][0]["text"]
+        assert prompt.startswith(gemini_prompts[url])
+        return {"candidates": [{"content": {"parts": [{"text": fake.generate(prompt)}]}}]}
+
+    monkeypatch.setattr(llm_provider, "_post_json", fake_post_json)
+    for _ in range(2):
+        response = post()
+        assert response.status_code == 200, response.text
+    assert fake.calls == {"jd": 1, "skills": 2, "verify": 2, "facts": 2}
 
 
 def test_all_sample_resumes_analyse(llm):
