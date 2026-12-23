@@ -146,6 +146,11 @@ def _summary(verdict: str, gap: SkillGap, experience, education) -> str:
 
 
 class AnalysisService:
+    """Analyze a resume against a job description.
+
+    Passing ``llm=`` uses the same client for every analysis stage.
+    """
+
     def __init__(self, llm=None, jd_cache=None, semantic_scorer=None):
         self._llm = llm
         self.jd_cache = jd_cache or default_jd_cache
