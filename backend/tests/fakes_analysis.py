@@ -30,7 +30,6 @@ RESUME_SKILLS_JSON = {"skills": [
     {"name": "Machine Learning", "source_section": "experience", "evidence": "an invented quote not in the resume"},
 ]}
 
-VERIFY_JSON = {"verifications": [{"skill": "kubernetes", "status": "missing"}]}
 
 FACTS_JSON = {
     "candidate_name": "Alex Mercer",
@@ -66,7 +65,10 @@ class FakeGroq(FakeLLMClient):
             return json.dumps(self.facts)
         if "unmatched skills" in prompt:
             self.calls["verify"] += 1
-            return json.dumps(VERIFY_JSON)
+            block = prompt.split("Skills to check:\n", 1)[1].split("\n\n", 1)[0]
+            return json.dumps({"verifications": [
+                {"skill": line.removeprefix("- "), "status": "missing"} for line in block.splitlines()
+            ]})
         self.calls["skills"] += 1
         return json.dumps(RESUME_SKILLS_JSON)
 

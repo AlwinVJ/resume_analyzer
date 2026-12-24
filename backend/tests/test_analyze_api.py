@@ -216,6 +216,49 @@ def test_missing_file_is_a_readable_422(llm):
     assert response.status_code == 422 and "PDF" in response.json()["detail"]
 
 
+@pytest.mark.parametrize("stage, answer", [
+    ("Extract technical", "bad json"),
+    ("Extract technical", '{"skills":[{"name":"Python"},{}]}'),
+    ("Extract technical", '{"skills":null}'),
+    ("unmatched skills", "bad json"),
+    ("unmatched skills", '{"verifications":[]}'),
+    ("unmatched skills", '{"verifications":[{"skill":"kubernetes","status":"unknown"}]}'),
+    ("unmatched skills", '{"verifications":[{"skill":"kubernetes","status":"missing"},'
+                         '{"skill":"kubernetes","status":"matched"}]}'),
+])
+def test_invalid_skill_output_never_produces_a_score(llm, stage, answer):
+    llm.handler = lambda prompt: answer if stage in prompt else llm._answer(prompt)
+    response = post()
+    assert response.status_code == 502
+    assert response.json()["error_code"] == "LLM_OUTPUT_INVALID"
+    assert "final_score" not in response.json()
+
+
+def test_all_gemini_stages_share_one_deadline(gemini_service, monkeypatch):
+    deadlines = {}
+    fake = FakeGroq()
+
+    def generate(provider, prompt):
+        deadlines[provider.task] = provider.deadline
+        return fake.generate(prompt)
+
+    monkeypatch.setattr(llm_provider.GeminiProvider, "generate", generate)
+    response = post()
+    assert response.status_code == 200, response.text
+    assert set(deadlines) == {"jd", "resume_skills", "verification", "profile"}
+    assert deadlines["jd"] is not None
+    assert len(set(deadlines.values())) == 1
+
+
+def test_expired_analysis_never_calls_gemini(gemini_service, monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr("offline-key"))
+    monkeypatch.setattr(settings, "ANALYSIS_LLM_BUDGET_S", 0)
+    monkeypatch.setattr(llm_provider, "_post_json", lambda *a, **kw: pytest.fail("Expired request"))
+    response = post()
+    assert response.status_code == 503
+    assert response.json()["error_code"] == "LLM_UNAVAILABLE"
+
+
 def test_llm_outage_is_a_503_with_cors(llm):
     def down(prompt):
         raise LLMProviderError("The AI service rate limit was reached.", status=429, retry_after=5, retryable=True)
@@ -257,15 +300,6 @@ def test_analyze_same_resume_different_jds_keep_distinct_job_associations(llm):
             llm.calls["jd"] += 1
             import json
             return json.dumps(frontend_jd_json)
-        if "unmatched skills" in prompt and "react" in prompt.lower():
-            import json
-            return json.dumps({
-                "verifications": [
-                    {"skill": "react", "status": "missing"},
-                    {"skill": "typescript", "status": "missing"},
-                    {"skill": "css", "status": "missing"},
-                ]
-            })
         return base_answer(prompt)
 
     llm.handler = routed_answer

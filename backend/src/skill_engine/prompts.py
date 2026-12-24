@@ -64,6 +64,7 @@ Candidate resume text:
 ---
 
 Guidelines:
+- Return exactly one verification per requested skill, using the supplied skill names.
 - "matched": resume evidence explicitly mentions or directly demonstrates hands-on experience with this skill.
 - "uncertain": evidence is ambiguous, partial, or inconclusive.
 - "missing": not demonstrated or mentioned in the resume.

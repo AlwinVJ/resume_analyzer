@@ -48,7 +48,7 @@ def _parse_retry_after(value):
 def _wait_before_retry(attempt, error, max_retry_wait):
     if error.retry_after is not None:
         return error.retry_after
-    return min(max_retry_wait, 2 ** attempt) + random.uniform(0, 0.5)
+    return min(max_retry_wait, 2 ** attempt + random.uniform(0, 0.5))
 
 
 # Turn an HTTP error from the provider into a clear, user-facing LLMProviderError
@@ -370,15 +370,18 @@ def _gemini_http_error(code: int, body: str, retry_after) -> LLMProviderError:
             retry_after = _parse_retry_after(match.group(1)) if match else None
         return LLMProviderError("Gemini's rate limit was reached.",
                                 status=code, retry_after=retry_after, retryable=True)
-    if code >= 500:
-        return LLMProviderError("Gemini is temporarily unavailable.", status=code, retryable=True)
+    if code in (408, 500, 502, 503, 504):
+        return LLMProviderError("Gemini is temporarily unavailable.", status=code,
+                                retry_after=retry_after, retryable=True)
     return LLMProviderError(f"Gemini rejected the request (HTTP {code}).", status=code)
 
 
 class GeminiProvider(BaseLLMProvider):
     """Client for the Gemini generateContent endpoint."""
 
-    def __init__(self, *, model: str | None = None):
+    def __init__(self, *, model: str | None = None, task: str = "resume_skills", deadline: float | None = None):
+        self.task = task
+        self.deadline = deadline
         configured_key = settings.GEMINI_API_KEY
         self._api_key = configured_key.get_secret_value().strip() if configured_key else ""
         self.model = settings.GEMINI_RESUME_SKILLS_MODEL if model is None else model
@@ -400,23 +403,43 @@ class GeminiProvider(BaseLLMProvider):
         }
         max_retries = max(0, settings.LLM_MAX_RETRIES)
         for attempt in range(max_retries + 1):
+            timeout = settings.LLM_TIMEOUT_S
+            if self.deadline is not None:
+                remaining = self.deadline - time.monotonic()
+                if remaining <= 0:
+                    logger.warning("Gemini task=%s model=%s deadline reached", self.task, self.model)
+                    raise LLMProviderError("Resume analysis ran out of time. Please try again.")
+                timeout = min(timeout, remaining)
             try:
                 data = _post_json(url, payload, headers={"x-goog-api-key": self._api_key},
-                                  timeout=settings.LLM_TIMEOUT_S, error_handler=_gemini_http_error)
+                                  timeout=timeout, error_handler=_gemini_http_error)
                 break
             except LLMProviderError as error:
-                if not error.retryable or attempt == max_retries:
-                    raise
-                wait = _wait_before_retry(attempt, error, settings.LLM_MAX_RETRY_WAIT_S)
-                if wait > settings.LLM_MAX_RETRY_WAIT_S:
+                wait = None
+                if error.retryable and attempt < max_retries:
+                    wait = _wait_before_retry(attempt, error, settings.LLM_MAX_RETRY_WAIT_S)
+                    if wait > settings.LLM_MAX_RETRY_WAIT_S or (
+                        self.deadline is not None and time.monotonic() + wait >= self.deadline
+                    ):
+                        wait = None
+                logger.warning("Gemini task=%s model=%s attempt=%d reason=%s retry_wait_s=%s",
+                               self.task, self.model, attempt + 1, error.status or type(error.__cause__).__name__, wait)
+                if wait is None:
                     raise
                 time.sleep(wait)
         candidates = (data.get("candidates") or []) if isinstance(data, dict) else []
-        candidate = candidates[0] if candidates else {}
+        candidate = candidates[0] if isinstance(candidates, list) and candidates else {}
+        if not isinstance(candidate, dict):
+            raise LLMOutputInvalidError("Gemini returned an invalid candidate.")
         if candidate.get("finishReason") == "MAX_TOKENS":
             raise LLMOutputInvalidError("The Gemini answer was cut off before it finished (token limit reached).")
-        parts = (candidate.get("content") or {}).get("parts") or []
-        content = "".join(part.get("text") or "" for part in parts if not part.get("thought")).strip()
+        message = candidate.get("content")
+        parts = message.get("parts", []) if isinstance(message, dict) else []
+        if not isinstance(parts, list) or any(
+            not isinstance(part, dict) or not isinstance(part.get("text", ""), str) for part in parts
+        ):
+            raise LLMOutputInvalidError("Gemini returned invalid answer parts.")
+        content = "".join(part.get("text", "") for part in parts if not part.get("thought")).strip()
         if not content:
             raise LLMOutputInvalidError("Gemini returned no answer.")
         return strip_markdown(content)

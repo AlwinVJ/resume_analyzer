@@ -83,10 +83,11 @@ class Settings(BaseSettings):
     GEMINI_CANDIDATE_PROFILE_MODEL: str = "gemini-3.5-flash-lite"
     LLM_TEMPERATURE: float = 0.1
     LLM_TIMEOUT_S: int = 60
+    ANALYSIS_LLM_BUDGET_S: float = 80  # shared across all Gemini stages of one /analyze request
     LLM_MAX_TOKENS: int = 4096        # cap on the reply length incl. reasoning (Groq: max_completion_tokens)
     LLM_REASONING_EFFORT: str = "low" # gpt-oss models only: low | medium | high
-    LLM_MAX_RETRIES: int = 4          # extra attempts after a 429 / 5xx / network error
-    LLM_MAX_RETRY_WAIT_S: float = 30  # if Groq asks us to wait longer than this, fail fast
+    LLM_MAX_RETRIES: int = 4          # extra attempts after transient provider failures
+    LLM_MAX_RETRY_WAIT_S: float = 30  # fail fast when the provider asks for a longer wait
     LLM_MAX_PACE_WAIT_S: float = 60   # max wait for the tokens-per-minute budget before sending
 
     # --- API ---

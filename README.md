@@ -329,7 +329,9 @@ not meet), evidence quotes and recommendations. How it works is described in `sr
 - The LLM only copies facts (roles, dates, degrees) and judges relevance. Python checks every fact against
   the resume text, does all date arithmetic, and drops anything it cannot find.
 - Errors are JSON `{"detail": "...", "error_code": "..."}`: `UNSUPPORTED_FILE` 415, `FILE_TOO_LARGE` 413,
-  `SCANNED_PDF` / `CORRUPT_PDF` / `INVALID_INPUT` 422, `LLM_UNAVAILABLE` 503 (with `Retry-After` on rate limits).
+  `SCANNED_PDF` / `CORRUPT_PDF` / `INVALID_INPUT` 422, `LLM_UNAVAILABLE` 503 (with `Retry-After` when a provider delay is available).
+
+All four AI stages of `/analyze` retry the same Gemini model. There is no automatic provider switch. Network failures, HTTP 408, temporary 429, and HTTP 500/502/503/504 use the provider's numeric retry delay when available or exponential backoff with jitter. Credential errors, recognized daily quotas, and other permanent failures stop immediately. Exhausted retries return 503. Invalid skill output or incomplete verification returns 502 (`LLM_OUTPUT_INVALID`) so the API cannot silently score a failed extraction. A valid empty skills list is accepted.
 
 ---
 
@@ -432,7 +434,8 @@ result = score_resume(
 | `GEMINI_CANDIDATE_PROFILE_MODEL` | `.env` | `gemini-3.5-flash-lite` | Candidate profile extraction for `/analyze` |
 | `LLM_TIMEOUT_S`, `LLM_MAX_TOKENS` | `.env` | `60`, `4096` | Every LLM call |
 | `LLM_REASONING_EFFORT` | `.env` | `low` | gpt-oss models only |
-| `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Retries after 429 / 5xx / network errors |
+| `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Extra attempts per call and maximum wait in seconds between attempts |
+| `ANALYSIS_LLM_BUDGET_S` | `.env` | `80` | Shared Gemini budget from request entry. Each socket timeout is capped by the remaining budget. Retries stop if the delay would exhaust it. The frontend waits 90 seconds including upload and local processing. |
 | `STORAGE_BACKEND` | `backend/.env` | `local` (`s3` in Docker) | Storage provider (`local` for dev, `s3` for S3/R2/MinIO external persistence) |
 | `STORAGE_DIR` | `backend/.env` | `./storage` (`/tmp/resume_analyzer` in Docker) | Local storage root or ephemeral HF cache/scratch directory |
 | `HF_HOME` | `backend/.env` | `STORAGE_DIR/cache/huggingface` | Hugging Face / Sentence-Transformers model cache |

@@ -39,6 +39,16 @@ def test_skill_pipeline_raises_when_verification_call_fails():
             {"technical_skills": "Python", "experience": "Built APIs"}, "Need Docker")
 
 
+def test_valid_empty_extraction_and_explicit_uncertainty_are_accepted():
+    from src.skill_engine.matcher import verify_unmatched
+    from src.skill_engine.resume_extractor import extract_llm_skills
+
+    assert extract_llm_skills({"experience": "Mentored interns"}, FakeLLMClient('{"skills":[]}')) == []
+    fake = FakeLLMClient('{"verifications":[{"skill":"Docker","status":"uncertain"}]}')
+    result = verify_unmatched(["Docker"], "Maintained containers", fake)
+    assert result["verified_uncertain"] == ["docker"]
+
+
 def test_api_turns_app_errors_into_json():
     app = FastAPI()
     register_error_handlers(app)
