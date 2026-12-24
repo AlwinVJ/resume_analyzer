@@ -1,8 +1,11 @@
 """POST /analyze end to end with real PDFs, a fake LLM and a fake embedder."""
+import io
+import urllib.error
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 import api.main as main
 from configs.settings import settings
@@ -90,7 +93,58 @@ def test_bulk_reuses_the_parsed_job_description(llm):
     assert llm.calls["jd"] == 1 and llm.calls["facts"] == 3
 
 
-def test_analyze_routes_each_stage_to_its_configured_model(monkeypatch):
+@pytest.fixture
+def gemini_service(monkeypatch):
+    service = AnalysisService(jd_cache=JDCache(), semantic_scorer=SemanticScorer(encode=fake_encode))
+    monkeypatch.setattr(main, "analysis_service", service)
+
+
+@pytest.mark.parametrize("key", [None, "", "   ", " your_gemini_api_key_here "])
+def test_missing_gemini_key_rejects_parent_env(gemini_service, monkeypatch, tmp_path, caplog, key):
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=mock-benchmark-key\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(llm_provider, "PROJECT_ROOT", backend, raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr(key) if key is not None else None)
+
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("Missing credentials must stop the request before network access")
+
+    monkeypatch.setattr(llm_provider.urllib.request, "urlopen", unexpected_request)
+    response = post()
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Resume analysis is unavailable because Gemini credentials are missing.",
+        "error_code": "LLM_UNAVAILABLE",
+    }
+    assert "GEMINI_API_KEY" in caplog.text
+    assert "mock-benchmark-key" not in caplog.text
+
+
+@pytest.mark.parametrize("failure", ["http", "network"])
+def test_gemini_errors_keep_key_private(gemini_service, monkeypatch, caplog, failure):
+    key = "fake-secret-for-redaction-test"
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr(key))
+    monkeypatch.setattr(settings, "LLM_MAX_RETRIES", 0)
+
+    def reject(req, timeout):
+        assert key not in req.full_url
+        assert req.unredirected_hdrs["X-goog-api-key"] == key
+        if failure == "http":
+            raise urllib.error.HTTPError(req.full_url, 403, key, {}, io.BytesIO(key.encode()))
+        raise urllib.error.URLError(key)
+
+    monkeypatch.setattr(llm_provider.urllib.request, "urlopen", reject)
+    response = post()
+    assert response.status_code == 503
+    assert response.json()["error_code"] == "LLM_UNAVAILABLE"
+    assert key not in response.text
+    assert key not in caplog.text
+
+
+def test_analyze_routes_each_stage_to_its_configured_model(gemini_service, monkeypatch):
     fake = FakeGroq()
     jd_model = "test-gemini-jd-model"
     resume_skills_model = "gemini-3.1-flash-lite"
@@ -99,14 +153,11 @@ def test_analyze_routes_each_stage_to_its_configured_model(monkeypatch):
     profile_model = "test-gemini-profile-model"
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(settings, "GROQ_API_KEY", None)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr("test-gemini-key"))
     monkeypatch.setattr(settings, "GEMINI_JD_MODEL", jd_model)
     monkeypatch.setattr(settings, "GEMINI_RESUME_SKILLS_MODEL", resume_skills_model)
     monkeypatch.setattr(settings, "GEMINI_UNMATCHED_SKILL_MODEL", verification_model)
     monkeypatch.setattr(settings, "GEMINI_CANDIDATE_PROFILE_MODEL", profile_model)
-    monkeypatch.setattr(main, "analysis_service", AnalysisService(
-        jd_cache=JDCache(), semantic_scorer=SemanticScorer(encode=fake_encode)
-    ))
 
     def fake_post_json(url, payload, headers, **kwargs):
         gemini_prompts = {

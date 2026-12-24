@@ -11,41 +11,10 @@ import urllib.error
 from abc import ABC, abstractmethod
 from urllib.parse import quote
 
-from configs.settings import PROJECT_ROOT, settings
+from configs.settings import settings
 from src.schemas.errors import LLMOutputInvalidError, LLMUnavailableError
 
 logger = logging.getLogger(__name__)
-
-
-# Load .env variables if python-dotenv is installed, or read directly from .env file
-def _load_env_file():
-    env_candidates = [
-        os.path.join(os.getcwd(), ".env"),
-        str(settings.model_config.get("env_file") or ""),
-    ]
-    try:
-        from dotenv import load_dotenv
-        for env_path in env_candidates:
-            if env_path and os.path.isfile(env_path):
-                load_dotenv(dotenv_path=env_path)
-        return
-    except ImportError:
-        pass
-
-    for env_path in env_candidates:
-        if env_path and os.path.isfile(env_path):
-            try:
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            os.environ.setdefault(k.strip(), v.strip().strip("'\""))
-            except Exception:
-                pass
-
-
-_load_env_file()
 
 
 # Raised when the LLM cannot be reached or refuses the request.
@@ -210,7 +179,7 @@ def _post_json(url: str, payload: dict, headers: dict = None, timeout: int = 60,
         retry_after = _parse_retry_after(e.headers.get("retry-after") if e.headers else None)
         raise error_handler(e.code, body, retry_after) from e
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as e:
-        logger.warning("LLM request failed: %s", e)
+        logger.warning("LLM request failed: %s", type(e).__name__)
         raise LLMProviderError("Could not reach the AI service. Check your internet connection and try again.",
                                retryable=True) from e
 
@@ -411,17 +380,13 @@ class GeminiProvider(BaseLLMProvider):
 
     def __init__(self, *, model: str | None = None):
         configured_key = settings.GEMINI_API_KEY
-        key = os.getenv("GEMINI_API_KEY") or (configured_key.get_secret_value() if configured_key else "")
-        if key.strip() in ("", "your_gemini_api_key_here"):
-            # The benchmark key may already be in the repository root's local .env.
-            from dotenv import dotenv_values
-            key = dotenv_values(PROJECT_ROOT.parent / ".env").get("GEMINI_API_KEY")
-        self._api_key = (key or "").strip()
+        self._api_key = configured_key.get_secret_value().strip() if configured_key else ""
         self.model = settings.GEMINI_RESUME_SKILLS_MODEL if model is None else model
 
     def generate(self, prompt: str) -> str:
         if self._api_key in ("", "your_gemini_api_key_here"):
-            raise LLMProviderError("GEMINI_API_KEY is not set. Add it to your .env file or environment.")
+            logger.error("Set GEMINI_API_KEY in the backend environment or backend/.env for local development.")
+            raise LLMProviderError("Resume analysis is unavailable because Gemini credentials are missing.")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(self.model, safe='')}:generateContent"
         payload = {
             "systemInstruction": {"parts": [{"text": DEFAULT_SYSTEM_PROMPT}]},

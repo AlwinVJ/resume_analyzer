@@ -186,6 +186,7 @@ pip install -r requirements.txt
 > `pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu`
 
 Copy `backend/.env.example` to `backend/.env` and set `GEMINI_API_KEY` for `/analyze`.
+The backend reads this key at startup from the process environment or `backend/.env`. Environment variables take precedence. On Render, set `GEMINI_API_KEY` as a backend secret.
 
 ```bash
 # Windows (PowerShell)

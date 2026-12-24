@@ -1,4 +1,4 @@
-"""Offline tests for the Groq provider: no network, no API key needed."""
+"""Offline provider tests with fake credentials and HTTP responses."""
 import email.message
 import io
 import json
@@ -6,6 +6,7 @@ import urllib.error
 
 import pytest
 
+from configs.settings import Settings
 from src.schemas.errors import LLMOutputInvalidError, LLMUnavailableError
 from src.skill_engine import llm_provider
 from src.skill_engine.llm_provider import GroqProvider, LLMProviderError, OpenAICompatibleProvider
@@ -154,6 +155,22 @@ def test_truncated_answer_is_invalid_output(fake_http):
     fake_http["queue"] = [ok('{"skills": [', finish_reason="length")]
     with pytest.raises(LLMOutputInvalidError):
         provider().generate("x")
+
+
+def test_provider_keys_from_backend_env_and_environment(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("GROQ_API_KEY=file-groq\nGEMINI_API_KEY=file-gemini\n")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(llm_provider, "settings", Settings(_env_file=env_file))
+    assert GroqProvider().api_key == "file-groq"
+    assert llm_provider.GeminiProvider()._api_key == "file-gemini"
+
+    monkeypatch.setenv("GROQ_API_KEY", "env-groq")
+    monkeypatch.setenv("GEMINI_API_KEY", "env-gemini")
+    monkeypatch.setattr(llm_provider, "settings", Settings(_env_file=env_file))
+    assert GroqProvider().api_key == "env-groq"
+    assert llm_provider.GeminiProvider()._api_key == "env-gemini"
 
 
 def test_missing_key_raises_clear_error(monkeypatch):
