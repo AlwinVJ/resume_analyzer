@@ -157,15 +157,19 @@ export const AnalyzeView: React.FC = () => {
     e.preventDefault();
     setIsBulkDragging(false);
     if (isLoading) return;
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      setBulkFiles((prev) => [...prev, ...Array.from(e.dataTransfer.files)]);
+    const files = Array.from(e.dataTransfer.files);
+    if (files.length) {
+      setBatchItems([]);
+      setBulkFiles((prev) => [...prev, ...files]);
     }
   };
 
   const handleBulkFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      setBulkFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
-      e.target.value = '';
+    const files = Array.from(e.currentTarget.files ?? []);
+    e.currentTarget.value = '';
+    if (files.length) {
+      setBatchItems([]);
+      setBulkFiles((prev) => [...prev, ...files]);
     }
   };
 
@@ -496,7 +500,7 @@ export const AnalyzeView: React.FC = () => {
 
       if (successfulCandidates.length === 0 && localFailedList.length > 0) {
         setError({
-          message: `All ${localFailedList.length} uploaded resumes could not be analyzed. Review the files and try again.`,
+          message: 'No resumes were analyzed. See the error under each file below.',
         });
       } else if (successfulCandidates.length > 0 && historyId) {
         const avgScore = Math.round(
@@ -1072,19 +1076,25 @@ export const AnalyzeView: React.FC = () => {
                         key={`${f.name}-${idx}`}
                         className="px-3.5 py-2 flex items-center justify-between gap-3 text-xs"
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          <FileText className="w-3.5 h-3.5 text-forest-800 shrink-0" />
-                          <span className="font-mono text-charcoal-800 truncate">{f.name}</span>
-                          <span className="text-[11px] font-mono text-charcoal-400 shrink-0">
-                            {(f.size / 1024).toFixed(0)} KB
-                          </span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <FileText className="w-3.5 h-3.5 text-forest-800 shrink-0" />
+                            <span className="font-mono text-charcoal-800 truncate">{f.name}</span>
+                            <span className="text-[11px] font-mono text-charcoal-400 shrink-0">
+                              {(f.size / 1024).toFixed(0)} KB
+                            </span>
+                          </div>
+                          {batchItems[idx]?.error && (
+                            <p className="mt-1 pl-6 text-rose-700 break-words">{batchItems[idx].error}</p>
+                          )}
                         </div>
                         <button
                           type="button"
                           disabled={isLoading}
-                          onClick={() =>
-                            setBulkFiles((prev) => prev.filter((_, i) => i !== idx))
-                          }
+                          onClick={() => {
+                            setBatchItems([]);
+                            setBulkFiles((prev) => prev.filter((_, i) => i !== idx));
+                          }}
                           className="p-1 text-charcoal-400 hover:text-rose-700 disabled:opacity-40"
                           aria-label={`Remove ${f.name}`}
                         >
