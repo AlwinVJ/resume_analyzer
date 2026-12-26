@@ -11,41 +11,10 @@ import urllib.error
 from abc import ABC, abstractmethod
 from urllib.parse import quote
 
-from configs.settings import PROJECT_ROOT, settings
+from configs.settings import settings
 from src.schemas.errors import LLMOutputInvalidError, LLMUnavailableError
 
 logger = logging.getLogger(__name__)
-
-
-# Load .env variables if python-dotenv is installed, or read directly from .env file
-def _load_env_file():
-    env_candidates = [
-        os.path.join(os.getcwd(), ".env"),
-        str(settings.model_config.get("env_file") or ""),
-    ]
-    try:
-        from dotenv import load_dotenv
-        for env_path in env_candidates:
-            if env_path and os.path.isfile(env_path):
-                load_dotenv(dotenv_path=env_path)
-        return
-    except ImportError:
-        pass
-
-    for env_path in env_candidates:
-        if env_path and os.path.isfile(env_path):
-            try:
-                with open(env_path, "r", encoding="utf-8") as f:
-                    for line in f:
-                        line = line.strip()
-                        if line and not line.startswith("#") and "=" in line:
-                            k, v = line.split("=", 1)
-                            os.environ.setdefault(k.strip(), v.strip().strip("'\""))
-            except Exception:
-                pass
-
-
-_load_env_file()
 
 
 # Raised when the LLM cannot be reached or refuses the request.
@@ -79,7 +48,7 @@ def _parse_retry_after(value):
 def _wait_before_retry(attempt, error, max_retry_wait):
     if error.retry_after is not None:
         return error.retry_after
-    return min(max_retry_wait, 2 ** attempt) + random.uniform(0, 0.5)
+    return min(max_retry_wait, 2 ** attempt + random.uniform(0, 0.5))
 
 
 # Turn an HTTP error from the provider into a clear, user-facing LLMProviderError
@@ -210,7 +179,7 @@ def _post_json(url: str, payload: dict, headers: dict = None, timeout: int = 60,
         retry_after = _parse_retry_after(e.headers.get("retry-after") if e.headers else None)
         raise error_handler(e.code, body, retry_after) from e
     except (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError) as e:
-        logger.warning("LLM request failed: %s", e)
+        logger.warning("LLM request failed: %s", type(e).__name__)
         raise LLMProviderError("Could not reach the AI service. Check your internet connection and try again.",
                                retryable=True) from e
 
@@ -401,27 +370,26 @@ def _gemini_http_error(code: int, body: str, retry_after) -> LLMProviderError:
             retry_after = _parse_retry_after(match.group(1)) if match else None
         return LLMProviderError("Gemini's rate limit was reached.",
                                 status=code, retry_after=retry_after, retryable=True)
-    if code >= 500:
-        return LLMProviderError("Gemini is temporarily unavailable.", status=code, retryable=True)
+    if code in (408, 500, 502, 503, 504):
+        return LLMProviderError("Gemini is temporarily unavailable.", status=code,
+                                retry_after=retry_after, retryable=True)
     return LLMProviderError(f"Gemini rejected the request (HTTP {code}).", status=code)
 
 
 class GeminiProvider(BaseLLMProvider):
     """Client for the Gemini generateContent endpoint."""
 
-    def __init__(self, *, model: str | None = None):
+    def __init__(self, *, model: str | None = None, task: str = "resume_skills", deadline: float | None = None):
+        self.task = task
+        self.deadline = deadline
         configured_key = settings.GEMINI_API_KEY
-        key = os.getenv("GEMINI_API_KEY") or (configured_key.get_secret_value() if configured_key else "")
-        if key.strip() in ("", "your_gemini_api_key_here"):
-            # The benchmark key may already be in the repository root's local .env.
-            from dotenv import dotenv_values
-            key = dotenv_values(PROJECT_ROOT.parent / ".env").get("GEMINI_API_KEY")
-        self._api_key = (key or "").strip()
+        self._api_key = configured_key.get_secret_value().strip() if configured_key else ""
         self.model = settings.GEMINI_RESUME_SKILLS_MODEL if model is None else model
 
     def generate(self, prompt: str) -> str:
         if self._api_key in ("", "your_gemini_api_key_here"):
-            raise LLMProviderError("GEMINI_API_KEY is not set. Add it to your .env file or environment.")
+            logger.error("Set GEMINI_API_KEY in the backend environment or backend/.env for local development.")
+            raise LLMProviderError("Resume analysis is unavailable because Gemini credentials are missing.")
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{quote(self.model, safe='')}:generateContent"
         payload = {
             "systemInstruction": {"parts": [{"text": DEFAULT_SYSTEM_PROMPT}]},
@@ -435,23 +403,43 @@ class GeminiProvider(BaseLLMProvider):
         }
         max_retries = max(0, settings.LLM_MAX_RETRIES)
         for attempt in range(max_retries + 1):
+            timeout = settings.LLM_TIMEOUT_S
+            if self.deadline is not None:
+                remaining = self.deadline - time.monotonic()
+                if remaining <= 0:
+                    logger.warning("Gemini task=%s model=%s deadline reached", self.task, self.model)
+                    raise LLMProviderError("Resume analysis ran out of time. Please try again.")
+                timeout = min(timeout, remaining)
             try:
                 data = _post_json(url, payload, headers={"x-goog-api-key": self._api_key},
-                                  timeout=settings.LLM_TIMEOUT_S, error_handler=_gemini_http_error)
+                                  timeout=timeout, error_handler=_gemini_http_error)
                 break
             except LLMProviderError as error:
-                if not error.retryable or attempt == max_retries:
-                    raise
-                wait = _wait_before_retry(attempt, error, settings.LLM_MAX_RETRY_WAIT_S)
-                if wait > settings.LLM_MAX_RETRY_WAIT_S:
+                wait = None
+                if error.retryable and attempt < max_retries:
+                    wait = _wait_before_retry(attempt, error, settings.LLM_MAX_RETRY_WAIT_S)
+                    if wait > settings.LLM_MAX_RETRY_WAIT_S or (
+                        self.deadline is not None and time.monotonic() + wait >= self.deadline
+                    ):
+                        wait = None
+                logger.warning("Gemini task=%s model=%s attempt=%d reason=%s retry_wait_s=%s",
+                               self.task, self.model, attempt + 1, error.status or type(error.__cause__).__name__, wait)
+                if wait is None:
                     raise
                 time.sleep(wait)
         candidates = (data.get("candidates") or []) if isinstance(data, dict) else []
-        candidate = candidates[0] if candidates else {}
+        candidate = candidates[0] if isinstance(candidates, list) and candidates else {}
+        if not isinstance(candidate, dict):
+            raise LLMOutputInvalidError("Gemini returned an invalid candidate.")
         if candidate.get("finishReason") == "MAX_TOKENS":
             raise LLMOutputInvalidError("The Gemini answer was cut off before it finished (token limit reached).")
-        parts = (candidate.get("content") or {}).get("parts") or []
-        content = "".join(part.get("text") or "" for part in parts if not part.get("thought")).strip()
+        message = candidate.get("content")
+        parts = message.get("parts", []) if isinstance(message, dict) else []
+        if not isinstance(parts, list) or any(
+            not isinstance(part, dict) or not isinstance(part.get("text", ""), str) for part in parts
+        ):
+            raise LLMOutputInvalidError("Gemini returned invalid answer parts.")
+        content = "".join(part.get("text", "") for part in parts if not part.get("thought")).strip()
         if not content:
             raise LLMOutputInvalidError("Gemini returned no answer.")
         return strip_markdown(content)

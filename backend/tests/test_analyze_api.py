@@ -1,8 +1,12 @@
 """POST /analyze end to end with real PDFs, a fake LLM and a fake embedder."""
+import io
+import json
+import urllib.error
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 import api.main as main
 from configs.settings import settings
@@ -90,7 +94,105 @@ def test_bulk_reuses_the_parsed_job_description(llm):
     assert llm.calls["jd"] == 1 and llm.calls["facts"] == 3
 
 
-def test_analyze_routes_each_stage_to_its_configured_model(monkeypatch):
+def test_injected_client_overrides_all_four_configured_models(llm, monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_JD_MODEL", "jd-model")
+    monkeypatch.setattr(settings, "GEMINI_RESUME_SKILLS_MODEL", "skills-model")
+    monkeypatch.setattr(settings, "GEMINI_UNMATCHED_SKILL_MODEL", "verification-model")
+    monkeypatch.setattr(settings, "GEMINI_CANDIDATE_PROFILE_MODEL", "profile-model")
+
+    def unexpected_provider(**kwargs):
+        pytest.fail("The injected client should handle every stage")
+
+    monkeypatch.setattr(llm_provider, "GeminiProvider", unexpected_provider)
+    response = post()
+    assert response.status_code == 200, response.text
+    assert llm.calls == {"jd": 1, "skills": 1, "verify": 1, "facts": 1}
+
+
+def candidate_pdf(name, skill):
+    experience = "\n".join(f"Built service {i} using {skill} for production workloads." for i in range(8))
+    return make_pdf(f"{name}\nExperience\n{experience}")
+
+
+def candidate_answer(fake, prompt):
+    if "<job_description>" in prompt or "unmatched skills" in prompt:
+        return fake._answer(prompt)
+    if "<resume>" in prompt:
+        name = next(name for name in ("Morgan Lee", "Dana Park") if name in prompt)
+        return json.dumps({"candidate_name": name, "roles": [], "qualifications": []})
+    resume_text = prompt.split("Resume Text:", 1)[1]
+    skill = next(skill for skill in ("Python", "Docker") if f"using {skill}" in resume_text)
+    return json.dumps({"skills": [{"name": skill, "source_section": "experience",
+                                   "evidence": f"Built service 0 using {skill} for production workloads."}]})
+
+
+def test_bulk_keeps_candidate_profiles_and_skills_separate(llm):
+    llm.handler = lambda prompt: candidate_answer(llm, prompt)
+    for filename, name, skill, other in [
+        ("first.pdf", "Morgan Lee", "Python", "Docker"),
+        ("second.pdf", "Dana Park", "Docker", "Python"),
+    ]:
+        response = post(name=filename, data=candidate_pdf(name, skill))
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert (result["file_name"], result["candidate_name"]) == (filename, name)
+        assert result["skill_gap"]["matched_skills"] == [skill.lower()]
+        assert other.lower() in [item["skill"] for item in result["skill_gap"]["missing_skills"]]
+    assert llm.calls["jd"] == 1
+
+
+@pytest.fixture
+def gemini_service(monkeypatch):
+    service = AnalysisService(jd_cache=JDCache(), semantic_scorer=SemanticScorer(encode=fake_encode))
+    monkeypatch.setattr(main, "analysis_service", service)
+
+
+@pytest.mark.parametrize("key", [None, "", "   ", " your_gemini_api_key_here "])
+def test_missing_gemini_key_rejects_parent_env(gemini_service, monkeypatch, tmp_path, caplog, key):
+    backend = tmp_path / "backend"
+    backend.mkdir()
+    (tmp_path / ".env").write_text("GEMINI_API_KEY=mock-benchmark-key\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(llm_provider, "PROJECT_ROOT", backend, raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr(key) if key is not None else None)
+
+    def unexpected_request(*args, **kwargs):
+        pytest.fail("Missing credentials must stop the request before network access")
+
+    monkeypatch.setattr(llm_provider.urllib.request, "urlopen", unexpected_request)
+    response = post()
+    assert response.status_code == 503
+    assert response.json() == {
+        "detail": "Resume analysis is unavailable because Gemini credentials are missing.",
+        "error_code": "LLM_UNAVAILABLE",
+    }
+    assert "GEMINI_API_KEY" in caplog.text
+    assert "mock-benchmark-key" not in caplog.text
+
+
+@pytest.mark.parametrize("failure", ["http", "network"])
+def test_gemini_errors_keep_key_private(gemini_service, monkeypatch, caplog, failure):
+    key = "fake-secret-for-redaction-test"
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr(key))
+    monkeypatch.setattr(settings, "LLM_MAX_RETRIES", 0)
+
+    def reject(req, timeout):
+        assert key not in req.full_url
+        assert req.unredirected_hdrs["X-goog-api-key"] == key
+        if failure == "http":
+            raise urllib.error.HTTPError(req.full_url, 403, key, {}, io.BytesIO(key.encode()))
+        raise urllib.error.URLError(key)
+
+    monkeypatch.setattr(llm_provider.urllib.request, "urlopen", reject)
+    response = post()
+    assert response.status_code == 503
+    assert response.json()["error_code"] == "LLM_UNAVAILABLE"
+    assert key not in response.text
+    assert key not in caplog.text
+
+
+def test_analyze_routes_each_stage_to_its_configured_model(gemini_service, monkeypatch):
     fake = FakeGroq()
     jd_model = "test-gemini-jd-model"
     resume_skills_model = "gemini-3.1-flash-lite"
@@ -99,14 +201,11 @@ def test_analyze_routes_each_stage_to_its_configured_model(monkeypatch):
     profile_model = "test-gemini-profile-model"
     monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(settings, "GROQ_API_KEY", None)
-    monkeypatch.setenv("GEMINI_API_KEY", "test-gemini-key")
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr("test-gemini-key"))
     monkeypatch.setattr(settings, "GEMINI_JD_MODEL", jd_model)
     monkeypatch.setattr(settings, "GEMINI_RESUME_SKILLS_MODEL", resume_skills_model)
     monkeypatch.setattr(settings, "GEMINI_UNMATCHED_SKILL_MODEL", verification_model)
     monkeypatch.setattr(settings, "GEMINI_CANDIDATE_PROFILE_MODEL", profile_model)
-    monkeypatch.setattr(main, "analysis_service", AnalysisService(
-        jd_cache=JDCache(), semantic_scorer=SemanticScorer(encode=fake_encode)
-    ))
 
     def fake_post_json(url, payload, headers, **kwargs):
         gemini_prompts = {
@@ -165,6 +264,76 @@ def test_missing_file_is_a_readable_422(llm):
     assert response.status_code == 422 and "PDF" in response.json()["detail"]
 
 
+@pytest.mark.parametrize("stage, answer", [
+    ("Extract technical", "bad json"),
+    ("Extract technical", '{"skills":[{"name":"Python"},{}]}'),
+    ("Extract technical", '{"skills":null}'),
+    ("unmatched skills", "bad json"),
+    ("unmatched skills", '{"verifications":[]}'),
+    ("unmatched skills", '{"verifications":[{"skill":"kubernetes","status":"unknown"}]}'),
+    ("unmatched skills", '{"verifications":[{"skill":"kubernetes","status":"missing"},'
+                         '{"skill":"kubernetes","status":"matched"}]}'),
+])
+def test_invalid_skill_output_never_produces_a_score(llm, stage, answer):
+    llm.handler = lambda prompt: answer if stage in prompt else llm._answer(prompt)
+    response = post()
+    assert response.status_code == 502
+    assert response.json()["error_code"] == "LLM_OUTPUT_INVALID"
+    assert "final_score" not in response.json()
+
+
+def test_all_gemini_stages_share_one_deadline(gemini_service, monkeypatch):
+    deadlines = {}
+    fake = FakeGroq()
+
+    def generate(provider, prompt):
+        deadlines[provider.task] = provider.deadline
+        return fake.generate(prompt)
+
+    monkeypatch.setattr(llm_provider.GeminiProvider, "generate", generate)
+    response = post()
+    assert response.status_code == 200, response.text
+    assert set(deadlines) == {"jd", "resume_skills", "verification", "profile"}
+    assert deadlines["jd"] is not None
+    assert len(set(deadlines.values())) == 1
+
+
+def test_bulk_recovers_after_one_candidate_outage(gemini_service, monkeypatch):
+    fake = FakeGroq()
+    deadlines = []
+
+    def generate(provider, prompt):
+        if provider.task == "profile":
+            deadlines.append(provider.deadline)
+            if "Casey Reed" in prompt:
+                raise LLMProviderError("Gemini temporarily unavailable", status=503)
+        return candidate_answer(fake, prompt)
+
+    monkeypatch.setattr(llm_provider.GeminiProvider, "generate", generate)
+    first = post(name="first.pdf", data=candidate_pdf("Morgan Lee", "Python"))
+    failed = post(name="second.pdf", data=candidate_pdf("Casey Reed", "Python"))
+    last = post(name="third.pdf", data=candidate_pdf("Dana Park", "Docker"))
+
+    assert [first.status_code, failed.status_code, last.status_code] == [200, 503, 200]
+    assert first.json()["candidate_name"] == "Morgan Lee"
+    assert failed.json()["error_code"] == "LLM_UNAVAILABLE"
+    assert last.json()["candidate_name"] == "Dana Park"
+    assert last.json()["file_name"] == "third.pdf"
+    assert last.json()["skill_gap"]["matched_skills"] == ["docker"]
+    assert fake.calls["jd"] == 1
+    assert len(deadlines) == 3
+    assert deadlines[0] < deadlines[1] < deadlines[2]
+
+
+def test_expired_analysis_never_calls_gemini(gemini_service, monkeypatch):
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", SecretStr("offline-key"))
+    monkeypatch.setattr(settings, "ANALYSIS_LLM_BUDGET_S", 0)
+    monkeypatch.setattr(llm_provider, "_post_json", lambda *a, **kw: pytest.fail("Expired request"))
+    response = post()
+    assert response.status_code == 503
+    assert response.json()["error_code"] == "LLM_UNAVAILABLE"
+
+
 def test_llm_outage_is_a_503_with_cors(llm):
     def down(prompt):
         raise LLMProviderError("The AI service rate limit was reached.", status=429, retry_after=5, retryable=True)
@@ -206,15 +375,6 @@ def test_analyze_same_resume_different_jds_keep_distinct_job_associations(llm):
             llm.calls["jd"] += 1
             import json
             return json.dumps(frontend_jd_json)
-        if "unmatched skills" in prompt and "react" in prompt.lower():
-            import json
-            return json.dumps({
-                "verifications": [
-                    {"skill": "react", "status": "missing"},
-                    {"skill": "typescript", "status": "missing"},
-                    {"skill": "css", "status": "missing"},
-                ]
-            })
         return base_answer(prompt)
 
     llm.handler = routed_answer

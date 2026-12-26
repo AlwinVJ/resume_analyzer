@@ -7,6 +7,7 @@ LLM calls per request:
     profile facts .............. Gemini, parallel with the skill engine
 """
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -146,23 +147,31 @@ def _summary(verdict: str, gap: SkillGap, experience, education) -> str:
 
 
 class AnalysisService:
+    """Analyze a resume against a job description.
+
+    Passing ``llm=`` uses the same client for every analysis stage.
+    """
+
     def __init__(self, llm=None, jd_cache=None, semantic_scorer=None):
         self._llm = llm
         self.jd_cache = jd_cache or default_jd_cache
         self.semantic = semantic_scorer or default_semantic_scorer
 
-    def _get_llm(self, *, model: str | None = None):
+    def _get_llm(self, *, task: str, model: str, deadline: float):
         if self._llm is None:
             from src.skill_engine.llm_provider import GeminiProvider
-            return GeminiProvider(model=model)
+            return GeminiProvider(model=model, task=task, deadline=deadline)
         return self._llm
 
-    def analyze(self, file_bytes: bytes, file_name: str | None, job_description: str | None) -> MatchResult:
+    def analyze(self, file_bytes: bytes, file_name: str | None, job_description: str | None,
+                *, deadline: float | None = None) -> MatchResult:
+        if deadline is None:
+            deadline = time.monotonic() + settings.ANALYSIS_LLM_BUDGET_S
         jd_text = validate_job_description(job_description)
         resume_text, _pages = extract_pdf_text(file_bytes, file_name)
         warnings: list[str] = []
 
-        jd_llm = self._get_llm(model=settings.GEMINI_JD_MODEL)
+        jd_llm = self._get_llm(task="jd", model=settings.GEMINI_JD_MODEL, deadline=deadline)
         jd, cached = self.jd_cache.get(jd_text, jd_llm)
         logger.info("Analyzing %s (JD %s, level %s)", file_name, "cached" if cached else "parsed", jd.job_level)
 
@@ -176,9 +185,12 @@ class AnalysisService:
             llm_text = llm_text[:settings.MAX_RESUME_CHARS_FOR_LLM]
             warnings.append(f"The resume is long; only the first {settings.MAX_RESUME_CHARS_FOR_LLM} characters were sent to the AI.")
 
-        skills_llm = self._get_llm()
-        verification_llm = self._get_llm(model=settings.GEMINI_UNMATCHED_SKILL_MODEL)
-        profile_llm = self._get_llm(model=settings.GEMINI_CANDIDATE_PROFILE_MODEL)
+        skills_llm = self._get_llm(task="resume_skills", model=settings.GEMINI_RESUME_SKILLS_MODEL,
+                                   deadline=deadline)
+        verification_llm = self._get_llm(task="verification", model=settings.GEMINI_UNMATCHED_SKILL_MODEL,
+                                         deadline=deadline)
+        profile_llm = self._get_llm(task="profile", model=settings.GEMINI_CANDIDATE_PROFILE_MODEL,
+                                    deadline=deadline)
         skill_pipeline = SkillPipeline(
             llm_client=jd_llm, resume_skills_llm=skills_llm, verification_llm=verification_llm
         )

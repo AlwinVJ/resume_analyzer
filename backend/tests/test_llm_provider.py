@@ -1,11 +1,13 @@
-"""Offline tests for the Groq provider: no network, no API key needed."""
+"""Offline provider tests with fake credentials and HTTP responses."""
 import email.message
 import io
 import json
 import urllib.error
 
 import pytest
+from pydantic import SecretStr
 
+from configs.settings import Settings
 from src.schemas.errors import LLMOutputInvalidError, LLMUnavailableError
 from src.skill_engine import llm_provider
 from src.skill_engine.llm_provider import GroqProvider, LLMProviderError, OpenAICompatibleProvider
@@ -43,6 +45,7 @@ def fake_http(monkeypatch):
     state = {"queue": [], "requests": [], "sleeps": []}
 
     def fake_urlopen(req, timeout=None):
+        state.setdefault("timeouts", []).append(timeout)
         state["requests"].append(json.loads(req.data.decode("utf-8")))
         state.setdefault("headers", []).append({k.lower(): v for k, v in req.header_items()})
         item = state["queue"].pop(0)
@@ -54,6 +57,84 @@ def fake_http(monkeypatch):
     monkeypatch.setattr(llm_provider.urllib.request, "urlopen", fake_urlopen)
     monkeypatch.setattr(llm_provider.time, "sleep", lambda s: state["sleeps"].append(s))
     return state
+
+
+@pytest.fixture
+def gemini(monkeypatch):
+    monkeypatch.setattr(llm_provider.settings, "GEMINI_API_KEY", SecretStr("offline-key"))
+    monkeypatch.setattr(llm_provider.settings, "LLM_MAX_RETRIES", 2)
+    monkeypatch.setattr(llm_provider.settings, "LLM_MAX_RETRY_WAIT_S", 30)
+    return llm_provider.GeminiProvider(task="jd", model="fake-model")
+
+
+def gemini_ok():
+    return FakeResponse({"candidates": [{"content": {"parts": [{"text": "{}"}]}}]})
+
+
+@pytest.mark.parametrize("failure", [
+    http_error(408), http_error(500), http_error(502), http_error(504),
+    TimeoutError(), urllib.error.URLError("offline"),
+])
+def test_gemini_recovers_from_transient_errors(gemini, fake_http, failure, caplog):
+    fake_http["queue"] = [failure, gemini_ok()]
+    assert gemini.generate("private prompt") == "{}"
+    assert 1 <= fake_http["sleeps"][0] <= 1.5
+    assert "task=jd model=fake-model attempt=1" in caplog.text
+    assert "private prompt" not in caplog.text
+
+
+@pytest.mark.parametrize("failure", [
+    http_error(400), http_error(401), http_error(403), http_error(404), http_error(501),
+    http_error(429, '{"quotaId":"RequestsPerDayPerProject"}'),
+    http_error(429, retry_after=31), http_error(503, retry_after=120),
+])
+def test_gemini_stops_without_retry(gemini, fake_http, failure):
+    fake_http["queue"] = [failure]
+    with pytest.raises(LLMProviderError) as error:
+        gemini.generate("x")
+    assert error.value.status == failure.code
+    assert fake_http["sleeps"] == []
+
+
+def test_gemini_respects_provider_waits_and_retry_limit(gemini, fake_http):
+    fake_http["queue"] = [http_error(429, '{"retryDelay":"2s"}'), http_error(503, retry_after=4),
+                          http_error(503, retry_after=7)]
+    with pytest.raises(LLMProviderError) as error:
+        gemini.generate("x")
+    assert error.value.retry_after == 7
+    assert fake_http["sleeps"] == [2, 4]
+    assert len(fake_http["requests"]) == 3
+
+
+def test_gemini_limits_attempts_to_remaining_time(gemini, fake_http, monkeypatch):
+    from types import SimpleNamespace
+
+    now = [100.0]
+
+    def advance(delay):
+        now[0] += delay
+
+    monkeypatch.setattr(llm_provider, "time", SimpleNamespace(monotonic=lambda: now[0], sleep=advance))
+    monkeypatch.setattr(llm_provider.settings, "LLM_TIMEOUT_S", 60)
+    gemini.deadline = 110
+    fake_http["queue"] = [http_error(503, retry_after=4), http_error(429, retry_after=6)]
+    with pytest.raises(LLMProviderError) as error:
+        gemini.generate("x")
+    assert error.value.status == 429
+    assert fake_http["timeouts"] == [10, 6]
+    assert now[0] == 104
+    now[0] = 110
+    with pytest.raises(LLMProviderError, match="ran out of time"):
+        gemini.generate("x")
+    assert len(fake_http["requests"]) == 2
+
+
+@pytest.mark.parametrize("body", [{}, {"candidates": [None]}, {"candidates": [{"finishReason": "MAX_TOKENS"}]}])
+def test_gemini_invalid_answers_are_not_retried(gemini, fake_http, body):
+    fake_http["queue"] = [FakeResponse(body)]
+    with pytest.raises(LLMOutputInvalidError):
+        gemini.generate("x")
+    assert fake_http["sleeps"] == []
 
 
 def provider(**kw):
@@ -154,6 +235,22 @@ def test_truncated_answer_is_invalid_output(fake_http):
     fake_http["queue"] = [ok('{"skills": [', finish_reason="length")]
     with pytest.raises(LLMOutputInvalidError):
         provider().generate("x")
+
+
+def test_provider_keys_from_backend_env_and_environment(monkeypatch, tmp_path):
+    env_file = tmp_path / ".env"
+    env_file.write_text("GROQ_API_KEY=file-groq\nGEMINI_API_KEY=file-gemini\n")
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.setattr(llm_provider, "settings", Settings(_env_file=env_file))
+    assert GroqProvider().api_key == "file-groq"
+    assert llm_provider.GeminiProvider()._api_key == "file-gemini"
+
+    monkeypatch.setenv("GROQ_API_KEY", "env-groq")
+    monkeypatch.setenv("GEMINI_API_KEY", "env-gemini")
+    monkeypatch.setattr(llm_provider, "settings", Settings(_env_file=env_file))
+    assert GroqProvider().api_key == "env-groq"
+    assert llm_provider.GeminiProvider()._api_key == "env-gemini"
 
 
 def test_missing_key_raises_clear_error(monkeypatch):

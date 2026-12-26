@@ -2,7 +2,7 @@ import json
 from src.skill_engine.normalizer import normalize_skill, normalize_skills
 from src.skill_engine.prompts import build_verification_prompt
 from src.skill_engine.llm_provider import strip_markdown
-from src.schemas.errors import LLMOutputInvalidError, LLMUnavailableError
+from src.schemas.errors import LLMOutputInvalidError
 
 
 # Compare resume skills directly with JD requirements
@@ -41,40 +41,30 @@ def verify_unmatched(unmatched_requirements: list, resume_context: str, llm_clie
         }
 
     prompt = build_verification_prompt(norm_requirements, resume_context)
-    verified_matched = []
-    verified_missing = []
-    verified_uncertain = []
-
+    raw = llm_client.generate(prompt)
     try:
-        raw = llm_client.generate(prompt)
         data = json.loads(strip_markdown(raw))
-        items = data.get("verifications", []) if isinstance(data, dict) else data
+        items = data.get("verifications") if isinstance(data, dict) else data
+        if not isinstance(items, list):
+            raise ValueError("Expected a verification list")
 
         evaluated = {}
-        if isinstance(items, list):
-            for item in items:
-                if isinstance(item, dict):
-                    skill_key = normalize_skill(item.get("skill", ""))
-                    evaluated[skill_key] = str(item.get("status", "missing")).strip().lower()
+        for item in items:
+            if not isinstance(item, dict):
+                raise ValueError("Invalid verification entry")
+            skill = normalize_skill(item.get("skill"))
+            status = str(item.get("status")).strip().lower()
+            if skill in evaluated or status not in ("matched", "missing", "uncertain"):
+                raise ValueError("Duplicate skill or invalid status")
+            evaluated[skill] = status
+        if evaluated.keys() != set(norm_requirements):
+            raise ValueError("Verification did not cover the requested skills")
+    except (ValueError, TypeError) as exc:
+        raise LLMOutputInvalidError("The AI service returned invalid skill verifications.") from exc
 
-        # Group skills by status
-        for req in norm_requirements:
-            status = evaluated.get(req, "missing")
-            if status == "matched":
-                verified_matched.append(req)
-            elif status == "uncertain":
-                verified_uncertain.append(req)
-            else:
-                verified_missing.append(req)
-    
-    except (LLMUnavailableError, LLMOutputInvalidError):
-        raise  # an AI outage must fail the analysis, not quietly change the result
-
-    except Exception:
-        # If verification fails, mark skills as uncertain instead of missing
-        verified_matched = []
-        verified_missing = []
-        verified_uncertain = norm_requirements
+    verified_matched = [s for s in norm_requirements if evaluated[s] == "matched"]
+    verified_missing = [s for s in norm_requirements if evaluated[s] == "missing"]
+    verified_uncertain = [s for s in norm_requirements if evaluated[s] == "uncertain"]
 
     return {
         "verified_matched": verified_matched,

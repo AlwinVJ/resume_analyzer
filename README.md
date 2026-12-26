@@ -76,8 +76,8 @@ score_resume(resume_data, jd_data)    → final score (0–100), verdict, per-fe
 | Candidate Pool screening | `src/screening/` | ✅ `POST /screen` (relevance, not a match score) |
 | Hybrid retrieval (dense + BM25+, rank fusion) | `src/rag/hybrid_retriever.py` | ✅ Evidence snippets in `/screen` |
 | Retrieval evaluation set | `eval/`, `scripts/evaluate_retrieval.py` | ✅ 30 resumes × 10 JDs, graded |
-| LLM JD parser | `src/parsers/job_description_parser_llm.py` | ✅ Integrated in `POST /analyze` (needs Groq key) |
-| Skill engine | `src/skill_engine/` | ✅ Integrated in `POST /analyze` (needs Groq key) |
+| LLM JD parser | `src/parsers/job_description_parser_llm.py` | ✅ Integrated in `POST /analyze` (requires a Gemini API key) |
+| Skill engine | `src/skill_engine/` | ✅ Integrated in `POST /analyze` (requires a Gemini API key) |
 | Scoring engine | `src/scoring/` | ✅ Integrated in `POST /analyze` |
 | BM25 / hybrid retrieval, rerankers, query expansion, RAG pipeline | `src/rag/` | 🔌 Implemented; not used by the API |
 | Resume upload, 1:1 analysis endpoint, database | — | ✅ Implemented |
@@ -97,7 +97,7 @@ score_resume(resume_data, jd_data)    → final score (0–100), verdict, per-fe
 | Vector search | faiss-cpu 1.13 (`IndexFlatL2`) |
 | Keyword search | rank-bm25 0.2 |
 | Reranking | Cross-encoder `cross-encoder/ms-marco-MiniLM-L-6-v2` |
-| LLM | [Groq](https://console.groq.com) API, `openai/gpt-oss-120b` by default (JD parser and skill engine) |
+| LLM | Gemini Flash-Lite for `/analyze`. Groq (`openai/gpt-oss-120b` by default) for AI skill extraction in `/screen` and standalone Groq tools. |
 
 ---
 
@@ -158,7 +158,8 @@ resume_analyzer/
 - **Python 3.13** and **Node.js 22+**
 - **Git**
 - **Internet access on first run** (to download `all-MiniLM-L6-v2` from Hugging Face into `HF_HOME`)
-- **A free [Groq API key](https://console.groq.com/keys)** for the LLM JD parser, `/analyze`, and AI skill extraction in `/screen`
+- **A Gemini API key** for `/analyze`. [Google AI Studio](https://aistudio.google.com/app/apikey)
+- **A Groq API key** for AI skill extraction in `/screen` and standalone Groq tools. [Groq Console](https://console.groq.com/keys)
 
 ### 1. Backend Setup (`backend/`)
 
@@ -185,6 +186,7 @@ pip install -r requirements.txt
 > `pip install torch==2.11.0 --index-url https://download.pytorch.org/whl/cpu`
 
 Copy `backend/.env.example` to `backend/.env` and set `GEMINI_API_KEY` for `/analyze`.
+The backend reads this key at startup from the process environment or `backend/.env`. Environment variables take precedence. On Render, set `GEMINI_API_KEY` as a backend secret.
 
 ```bash
 # Windows (PowerShell)
@@ -327,7 +329,9 @@ not meet), evidence quotes and recommendations. How it works is described in `sr
 - The LLM only copies facts (roles, dates, degrees) and judges relevance. Python checks every fact against
   the resume text, does all date arithmetic, and drops anything it cannot find.
 - Errors are JSON `{"detail": "...", "error_code": "..."}`: `UNSUPPORTED_FILE` 415, `FILE_TOO_LARGE` 413,
-  `SCANNED_PDF` / `CORRUPT_PDF` / `INVALID_INPUT` 422, `LLM_UNAVAILABLE` 503 (with `Retry-After` on rate limits).
+  `SCANNED_PDF` / `CORRUPT_PDF` / `INVALID_INPUT` 422, `LLM_UNAVAILABLE` 503 (with `Retry-After` when a provider delay is available).
+
+All four AI stages of `/analyze` retry the same Gemini model. There is no automatic provider switch. Network failures, HTTP 408, temporary 429, and HTTP 500/502/503/504 use the provider's numeric retry delay when available or exponential backoff with jitter. Credential errors, recognized daily quotas, and other permanent failures stop immediately. Exhausted retries return 503. Invalid skill output or incomplete verification returns 502 (`LLM_OUTPUT_INVALID`) so the API cannot silently score a failed extraction. A valid empty skills list is accepted.
 
 ---
 
@@ -430,7 +434,8 @@ result = score_resume(
 | `GEMINI_CANDIDATE_PROFILE_MODEL` | `.env` | `gemini-3.5-flash-lite` | Candidate profile extraction for `/analyze` |
 | `LLM_TIMEOUT_S`, `LLM_MAX_TOKENS` | `.env` | `60`, `4096` | Every LLM call |
 | `LLM_REASONING_EFFORT` | `.env` | `low` | gpt-oss models only |
-| `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Retries after 429 / 5xx / network errors |
+| `LLM_MAX_RETRIES`, `LLM_MAX_RETRY_WAIT_S` | `.env` | `4`, `30` | Extra attempts per call and maximum wait in seconds between attempts |
+| `ANALYSIS_LLM_BUDGET_S` | `.env` | `80` | Shared Gemini budget from request entry. Each socket timeout is capped by the remaining budget. Retries stop if the delay would exhaust it. The frontend waits 90 seconds including upload and local processing. |
 | `STORAGE_BACKEND` | `backend/.env` | `local` (`s3` in Docker) | Storage provider (`local` for dev, `s3` for S3/R2/MinIO external persistence) |
 | `STORAGE_DIR` | `backend/.env` | `./storage` (`/tmp/resume_analyzer` in Docker) | Local storage root or ephemeral HF cache/scratch directory |
 | `HF_HOME` | `backend/.env` | `STORAGE_DIR/cache/huggingface` | Hugging Face / Sentence-Transformers model cache |
@@ -496,6 +501,8 @@ Create a **Web Service** on Render connected to this repository:
 | **Environment Variable: `WARM_UP_ON_START`** | `false` |
 | **Environment Variable: `MAX_CONCURRENT_INFERENCE`** | `1` |
 
+The four `GEMINI_*_MODEL` variables are optional overrides on the Render backend. When a variable is unset, `/analyze` uses the corresponding default. See the [configuration table](#configuration).
+
 Render injects `PORT` automatically at runtime; [`backend/Dockerfile`](backend/Dockerfile) runs Uvicorn directly on `0.0.0.0:${PORT:-8000}` with `--proxy-headers` as non-root `appuser` (UID `10001`).
 
 ### Connecting Vercel Frontend to Render Backend
@@ -560,7 +567,7 @@ The other files in `tests/` are scripts that print their results for manual insp
 | `python -m scripts.check_llm_normalization` | — | LLM output normalisation |
 | `python -m scripts.check_groq` | Groq key | Checks the key, one tiny call, parses a sample JD (`--skills` also runs the skill engine) |
 | `python -m scripts.check_job_description_parser_llm` | Groq key | Parses a long sample JD |
-| `python -m scripts.check_analyze` | Groq key, model download | Full `/analyze` logic on every PDF in `data/resumes/` (2–3 requests each) |
+| `python -m scripts.check_analyze` | Gemini API key, embedding model download | Runs the full `/analyze` workflow on every PDF in `data/resumes/` |
 | `python -m scripts.check_semantic_calibration` | Model download | Raw embedding similarities, to tune `SEMANTIC_SIM_FLOOR` / `CEILING` |
 | `python -m scripts.check_indexing_service` | Model download | Forces a full re-index of the pool |
 | `python -m scripts.check_screening_service` | Model download | Ranks the pool for a sample JD |

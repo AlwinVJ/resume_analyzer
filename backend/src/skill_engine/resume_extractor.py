@@ -5,7 +5,7 @@ from src.skill_engine.schemas import ExtractedResumeSkill
 from src.skill_engine.input_handler import format_descriptive_text_for_llm
 from src.skill_engine.normalizer import normalize_skill
 from src.skill_engine.llm_provider import strip_markdown
-from src.schemas.errors import LLMOutputInvalidError, LLMUnavailableError
+from src.schemas.errors import LLMOutputInvalidError
 
 # Delimiters used in resumes to separate skills
 DELIMITERS = re.compile(r"[,;|\n•·*]+")
@@ -98,27 +98,24 @@ def extract_llm_skills(descriptive_sections: dict, llm_client) -> list:
     if not text.strip():
         return []
 
+    raw = llm_client.generate(build_resume_extraction_prompt(text))
     try:
-        raw = llm_client.generate(build_resume_extraction_prompt(text))
         data = json.loads(strip_markdown(raw))
-        items = data.get("skills", data) if isinstance(data, dict) else data
+        items = data.get("skills") if isinstance(data, dict) else data
         if not isinstance(items, list):
-            return []
+            raise ValueError("Expected a skills list")
 
         skills = []
         for item in items:
-            if isinstance(item, ExtractedResumeSkill):
-                skills.append(item)
-            elif isinstance(item, dict) and item.get("name"):
-                skills.append(ExtractedResumeSkill.model_validate(item))
-            elif isinstance(item, str) and item.strip():
-                skills.append(ExtractedResumeSkill(name=item.strip()))
+            if isinstance(item, str):
+                item = {"name": item.strip()}
+            skill = ExtractedResumeSkill.model_validate(item)
+            if not skill.name.strip():
+                raise ValueError("Empty skill name")
+            skills.append(skill)
         return skills
-    except (LLMUnavailableError, LLMOutputInvalidError):
-        raise  # an AI outage must not look like "no skills found"
-    
-    except Exception:
-        return []
+    except (ValueError, TypeError) as exc:
+        raise LLMOutputInvalidError("The AI service returned invalid resume skills.") from exc
 
 
 # Combine listed skills and LLM skills (project evidence takes priority)

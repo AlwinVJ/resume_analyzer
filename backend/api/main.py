@@ -1,5 +1,6 @@
 import gc
 import threading
+import time
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, File, Request, UploadFile
@@ -227,6 +228,7 @@ async def analyze_resume(request: Request):
     * multipart/form-data: `file` (PDF) + `job_description`
     * application/json: `{"resume_id": "<id from the candidate pool>", "job_description": "..."}`
     """
+    deadline = time.monotonic() + settings.ANALYSIS_LLM_BUDGET_S
     content_type = request.headers.get("content-type", "")
     try:
         if content_type.startswith("application/json"):
@@ -247,7 +249,10 @@ async def analyze_resume(request: Request):
                 raise InvalidInputError("Upload a resume as a PDF file (form field 'file').")
             data = await run_in_threadpool(read_limited, file.file)
             file_name = file.filename
-        return await run_in_threadpool(_run_with_inference_guard, analysis_service.analyze, data, file_name, job_description)
+        return await run_in_threadpool(
+            _run_with_inference_guard, analysis_service.analyze, data, file_name, job_description,
+            deadline=deadline,
+        )
     except AppError:
         raise
     except Exception as e:
